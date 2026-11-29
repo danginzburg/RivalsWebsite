@@ -830,3 +830,44 @@ export function adminAlertPayload(alert: AdminAlert, siteUrl: string): WebhookPa
       })
   }
 }
+
+// ── #ratings ────────────────────────────────────────────────────────────────
+
+/** Discord's limit on a message's `content`. */
+export const MESSAGE_CONTENT_LIMIT = 2000
+
+export type RatingsListRow = { riotId: string | null; discord: string | null; score: number | null }
+
+/** One line of the ratings list: `12. Name#TAG — 1234`. */
+export function ratingsListLine(row: RatingsListRow, place: number): string {
+  const name = escapeMarkdown(row.riotId || row.discord || 'Unknown player')
+  return `${place}. ${name} — ${row.score == null ? 'unrated' : `**${row.score}**`}`
+}
+
+/**
+ * The season's running ratings list, split into as many messages as it needs.
+ * The first message carries the header; later ones just continue the list.
+ * `rows` are in display order (highest rating first).
+ */
+export function ratingsListPayloads(
+  seasonName: string,
+  rows: readonly RatingsListRow[],
+  limit: number = MESSAGE_CONTENT_LIMIT
+): WebhookPayload[] {
+  const header = `**${escapeMarkdown(seasonName)} player ratings**`
+  if (rows.length === 0) return [{ content: `${header}\nNo approved players yet.` }]
+
+  const messages: string[] = []
+  let current = header
+  rows.forEach((row, i) => {
+    const line = ratingsListLine(row, i + 1).slice(0, limit)
+    if (current.length + 1 + line.length > limit) {
+      messages.push(current)
+      current = line
+    } else {
+      current = current ? `${current}\n${line}` : line
+    }
+  })
+  messages.push(current)
+  return messages.map((content) => ({ content }))
+}

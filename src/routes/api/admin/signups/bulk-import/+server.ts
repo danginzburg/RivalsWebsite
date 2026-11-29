@@ -17,6 +17,8 @@ import {
   type SignupPatch,
 } from '$lib/server/signups/bulk-import'
 import { loadPerformanceForPlayers } from '$lib/server/signups/performance'
+import { inBackground } from '$lib/server/discord/announce'
+import { syncRatingsList } from '$lib/server/discord/ratings'
 
 /**
  * Fill current and peak ranks for many signups.
@@ -141,6 +143,8 @@ export const POST: RequestHandler = async ({ locals, request }) => {
           onProgress: (event) => send(event),
         })
         report.failed += altRows.length
+        // New ranks re-rate approved players too, so #ratings catches up.
+        if (report.processed > 0) inBackground('ratings list', syncRatingsList)
         send({
           type: 'done',
           total,

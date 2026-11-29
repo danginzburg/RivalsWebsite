@@ -54,6 +54,9 @@
   let ffWinnerTeamId = $state('')
   let ffOrder = $state('1')
   let ffLabel = $state('')
+  let seriesFf = $state(false)
+  let seriesFfWinnerTeamId = $state('')
+  let seriesFfReason = $state('')
   let note = $state('')
 
   let busy = $state<'preview' | 'submit' | null>(null)
@@ -68,7 +71,10 @@
   const vetoPreview = $derived(veto.trim() ? normalizeVetoLines(veto.split(/\r?\n/)) : [])
   const hasLinks = $derived(links.trim().length > 0)
   const canSend = $derived(
-    busy === null && (hasLinks || vetoPreview.length > 0) && (!ffEnabled || !!ffWinnerTeamId)
+    busy === null &&
+      (seriesFf
+        ? !!seriesFfWinnerTeamId
+        : (hasLinks || vetoPreview.length > 0) && (!ffEnabled || !!ffWinnerTeamId))
   )
   const teamOptions = $derived([
     { value: teamA.id, label: teamA.name },
@@ -79,10 +85,22 @@
   // Any edit invalidates the last check.
   $effect(() => {
     void [veto, links, ffEnabled, ffWinnerTeamId, ffOrder, ffLabel, note]
+    void [seriesFf, seriesFfWinnerTeamId, seriesFfReason]
     checked = null
   })
 
   function payload(dryRun: boolean) {
+    if (seriesFf) {
+      return {
+        dryRun,
+        veto,
+        ...(note.trim() ? { note: note.trim() } : {}),
+        seriesForfeit: {
+          winnerTeamId: seriesFfWinnerTeamId,
+          ...(seriesFfReason.trim() ? { reason: seriesFfReason.trim() } : {}),
+        },
+      }
+    }
     return {
       dryRun,
       veto,
@@ -135,6 +153,9 @@
       ffEnabled = false
       ffWinnerTeamId = ''
       ffLabel = ''
+      seriesFf = false
+      seriesFfWinnerTeamId = ''
+      seriesFfReason = ''
       await invalidateAll()
     } finally {
       busy = null
@@ -200,8 +221,8 @@
 
       <p class="admin-hint">
         Paste the veto bot's log and the tracker.gg link for each map. A normal series goes through
-        automatically; a forfeit, a note, or anything that doesn't line up is checked by an admin
-        first.
+        automatically; a forfeited map or series, a note, or anything that doesn't line up is
+        checked by an admin first.
         {#if hasStats}
           This match already has stats, so a new submission will go to an admin.
         {/if}
@@ -226,47 +247,89 @@
           </ol>
         {/if}
 
-        <label class="admin-label">
-          Tracker links
-          <textarea
-            bind:value={links}
-            rows="3"
-            class="admin-textarea text-xs"
-            placeholder="https://tracker.gg/valorant/match/…&#10;https://tracker.gg/valorant/match/…"
-            disabled={busy !== null}
-          ></textarea>
-          <span class="admin-hint">One per map, in the order they were played.</span>
-        </label>
-
         <label class="check">
-          <input type="checkbox" bind:checked={ffEnabled} disabled={busy !== null} />
-          <span>A map was forfeited</span>
+          <input
+            type="checkbox"
+            bind:checked={seriesFf}
+            disabled={busy !== null}
+            onchange={() => {
+              if (seriesFf) ffEnabled = false
+            }}
+          />
+          <span>The whole series was forfeited</span>
         </label>
-        {#if ffEnabled}
+        {#if seriesFf}
           <div class="ff-grid">
             <div>
               <div class="admin-field-label">Won by</div>
               <CustomSelect
                 options={teamOptions}
-                bind:value={ffWinnerTeamId}
+                bind:value={seriesFfWinnerTeamId}
                 placeholder="Pick a team"
                 disabled={busy !== null}
               />
             </div>
-            <div>
-              <div class="admin-field-label">Position</div>
-              <CustomSelect options={orderOptions} bind:value={ffOrder} disabled={busy !== null} />
-            </div>
             <label class="admin-label ff-label">
               What happened (optional)
               <input
-                bind:value={ffLabel}
+                bind:value={seriesFfReason}
                 class="admin-input"
-                placeholder="e.g. No-show for map 3"
+                maxlength="300"
+                placeholder="e.g. Didn't show up"
                 disabled={busy !== null}
               />
             </label>
           </div>
+          <p class="admin-hint">
+            No tracker links needed. An admin confirms the forfeit before it counts.
+          </p>
+        {:else}
+          <label class="admin-label">
+            Tracker links
+            <textarea
+              bind:value={links}
+              rows="3"
+              class="admin-textarea text-xs"
+              placeholder="https://tracker.gg/valorant/match/…&#10;https://tracker.gg/valorant/match/…"
+              disabled={busy !== null}
+            ></textarea>
+            <span class="admin-hint">One per map, in the order they were played.</span>
+          </label>
+
+          <label class="check">
+            <input type="checkbox" bind:checked={ffEnabled} disabled={busy !== null} />
+            <span>A map was forfeited</span>
+          </label>
+          {#if ffEnabled}
+            <div class="ff-grid">
+              <div>
+                <div class="admin-field-label">Won by</div>
+                <CustomSelect
+                  options={teamOptions}
+                  bind:value={ffWinnerTeamId}
+                  placeholder="Pick a team"
+                  disabled={busy !== null}
+                />
+              </div>
+              <div>
+                <div class="admin-field-label">Position</div>
+                <CustomSelect
+                  options={orderOptions}
+                  bind:value={ffOrder}
+                  disabled={busy !== null}
+                />
+              </div>
+              <label class="admin-label ff-label">
+                What happened (optional)
+                <input
+                  bind:value={ffLabel}
+                  class="admin-input"
+                  placeholder="e.g. No-show for map 3"
+                  disabled={busy !== null}
+                />
+              </label>
+            </div>
+          {/if}
         {/if}
 
         <label class="admin-label">
@@ -320,7 +383,7 @@
       {/if}
 
       <div class="actions">
-        {#if hasLinks || ffEnabled}
+        {#if (hasLinks || ffEnabled) && !seriesFf}
           <button
             type="button"
             class="admin-btn admin-btn-neutral"
@@ -338,6 +401,8 @@
         >
           {#if busy === 'submit'}
             <Loader2 size={15} class="animate-spin" /> Submitting…
+          {:else if seriesFf}
+            Submit forfeit
           {:else if hasLinks || ffEnabled}
             Submit results
           {:else}

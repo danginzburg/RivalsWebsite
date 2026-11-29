@@ -113,6 +113,13 @@
   })
 
   const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${Math.abs(n)}` : '0')
+  /** Series win percentage, written the sports-table way: .750, 1.000. */
+  const pct = (wins: number, losses: number) => {
+    const played = wins + losses
+    if (played === 0) return '–'
+    const value = (wins / played).toFixed(3)
+    return value.startsWith('0') ? value.slice(1) : value
+  }
 </script>
 
 <svelte:head><title>Leaderboard</title></svelte:head>
@@ -213,10 +220,12 @@
                   <tr>
                     <th class="col-rank">#</th>
                     <th class="col-team">Team</th>
-                    <th class="col-num col-seed">Seed</th>
                     {#if season.showPoints}<th class="col-num">Pts</th>{/if}
-                    <th class="col-num">Series</th>
-                    <th class="col-num col-maps">Maps</th>
+                    <th class="col-num" title="Series won">W</th>
+                    <th class="col-num" title="Series lost">L</th>
+                    <th class="col-num" title="Series win percentage">PCT</th>
+                    <th class="col-num col-maps" title="Maps won–lost">Maps</th>
+                    <th class="col-num col-rounds" title="Rounds won–lost">Rounds</th>
                     <th class="col-num" title="Round differential, used to break ties">RD</th>
                   </tr>
                 </thead>
@@ -229,7 +238,7 @@
                   >
                     {#if group.zone}
                       <tr class="zone-row">
-                        <td colspan="7">
+                        <td colspan={season.showPoints ? 9 : 8}>
                           <span class="zone-label">
                             <span class="zone-dot"></span>
                             {group.zone.label}
@@ -265,15 +274,21 @@
                             {/if}
                           </a>
                         </td>
-                        <td class="col-num col-seed muted">{seeds[row.id] ?? '–'}</td>
                         {#if season.showPoints}
                           <td class="col-num col-points">{row.stats.points}</td>
                         {/if}
-                        <td class="col-num" title="{row.stats.series_played} played">
-                          {row.stats.series_wins}–{row.stats.series_losses}
+                        <td class="col-num">{row.stats.series_wins}</td>
+                        <td class="col-num">{row.stats.series_losses}</td>
+                        <td class="col-num muted" title="{row.stats.series_played} played">
+                          {pct(row.stats.series_wins, row.stats.series_losses)}
                         </td>
                         <td class="col-num col-maps" title="{row.stats.maps_played} played">
                           {row.stats.map_wins}–{row.stats.map_losses}
+                        </td>
+                        <td class="col-num col-rounds">
+                          {row.stats.round_wins == null
+                            ? '–'
+                            : `${row.stats.round_wins}–${row.stats.round_losses}`}
                         </td>
                         <td
                           class="col-num"

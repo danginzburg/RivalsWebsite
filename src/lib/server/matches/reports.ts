@@ -6,7 +6,8 @@
  * resolves to this match's two teams and whose maps finish the best-of, imports
  * straight away. Anything else — a forfeited map, a note for admins, rosters
  * that don't line up, a score that doesn't add up, a match that already has
- * stats — is held for an admin.
+ * stats — is held for an admin. So is a report that the whole series was
+ * forfeited, which has no maps to check at all.
  */
 import { error } from '@sveltejs/kit'
 
@@ -15,6 +16,7 @@ import { isCaptainLike } from '$lib/server/teams/membership'
 import { notifyMatchResult } from '$lib/server/notifications/events'
 import { checkSeriesScore, seriesScore } from '$lib/matches/report-checks'
 import { normalizeVetoLines } from '$lib/matches/vetoLog'
+import { writeNoShowForfeit } from '$lib/server/matches/import-lifecycle'
 import type { MatchRegion } from '$lib/server/riot/match'
 import {
   commitRiotSeries,
@@ -238,6 +240,75 @@ export async function evaluateSubmission(opts: {
   return { series, reviewReasons: reasons }
 }
 
+/** A captain's report that the whole series was forfeited (a no-show). */
+export type SeriesForfeitSpec = { winnerTeamId: string; reason: string | null }
+
+export function parseSeriesForfeit(
+  value: unknown,
+  match: Pick<ReportableMatch, 'team_a_id' | 'team_b_id'>
+): SeriesForfeitSpec | null {
+  if (!value || typeof value !== 'object') return null
+  const raw = value as Record<string, unknown>
+  const winnerTeamId = typeof raw.winnerTeamId === 'string' ? raw.winnerTeamId.trim() : ''
+  if (!winnerTeamId) throw error(400, 'Pick which team won the forfeited series.')
+  if (winnerTeamId !== match.team_a_id && winnerTeamId !== match.team_b_id) {
+    throw error(400, "The forfeit winner must be one of this match's teams.")
+  }
+  const reason =
+    typeof raw.reason === 'string' && raw.reason.trim() ? raw.reason.trim().slice(0, 300) : null
+  return { winnerTeamId, reason }
+}
+
+/**
+ * Why a series-forfeit submission waits for an admin. It always does: there
+ * are no maps to check it against, so only a person can confirm it.
+ */
+export async function seriesForfeitReviewReasons(match: ReportableMatch, note: string | null) {
+  const reasons = ['The whole series was reported as forfeited.']
+  if (note) reasons.push('The captain left a note for admins.')
+  if (await matchHasStats(match.id)) {
+    reasons.push('This match already has stats — approving the forfeit would remove them.')
+  }
+  if (!match.stage) reasons.push('The match has no stage set, so it cannot be filed automatically.')
+  return reasons
+}
+
+/** Record an approved series forfeit on its match: winner takes the series, no maps. */
+export async function applySeriesForfeit(
+  match: ReportableMatch,
+  forfeit: SeriesForfeitSpec,
+  importerProfileId: string
+) {
+  if (!match.stage) throw error(400, 'Set a stage on the match before importing.')
+  if (!match.team_a_id || !match.team_b_id) {
+    throw error(400, 'This match does not have both teams set yet.')
+  }
+  const bestOf = [3, 5].includes(Number(match.best_of)) ? Number(match.best_of) : 3
+  const winsNeeded = Math.floor(bestOf / 2) + 1
+  const winnerIsA = forfeit.winnerTeamId === match.team_a_id
+  const result = await writeNoShowForfeit(
+    {
+      id: match.id,
+      team_a_id: match.team_a_id,
+      team_b_id: match.team_b_id,
+      metadata: match.metadata,
+    },
+    {
+      winnerTeamId: forfeit.winnerTeamId,
+      teamAScore: winnerIsA ? winsNeeded : 0,
+      teamBScore: winnerIsA ? 0 : winsNeeded,
+      bestOf,
+      stage: match.stage,
+      displayName: `Captain report ${match.id} (forfeit)`,
+      adminProfileId: importerProfileId,
+      reason: forfeit.reason,
+      announce: true,
+    }
+  )
+  await notifyMatchResult(match.id, importerProfileId)
+  return result
+}
+
 /** Import a prepared submission onto its match. */
 export async function applySubmission(
   match: ReportableMatch,
@@ -303,6 +374,7 @@ export type MatchReportRow = {
   region: string
   veto_lines: string[]
   forfeit_map: ForfeitMapSpec | null
+  series_forfeit: SeriesForfeitSpec | null
   note: string | null
   review_reasons: string[]
   preview: SeriesPreview | null
@@ -313,4 +385,4 @@ export type MatchReportRow = {
 }
 
 export const MATCH_REPORT_SELECT =
-  'id, match_id, team_id, submitted_by_profile_id, status, tracker_input, region, veto_lines, forfeit_map, note, review_reasons, preview, reviewed_by_profile_id, reviewed_at, review_note, created_at'
+  'id, match_id, team_id, submitted_by_profile_id, status, tracker_input, region, veto_lines, forfeit_map, series_forfeit, note, review_reasons, preview, reviewed_by_profile_id, reviewed_at, review_note, created_at'
