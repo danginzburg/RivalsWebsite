@@ -30,16 +30,26 @@ export async function loadSignupRatings(
   return isAdmin ? { rows: approved, preview: true } : null
 }
 
-async function loadApprovedRows(seasonId: string) {
+async function loadApprovedRows(seasonId: string): Promise<SignupRatingRow[]> {
+  try {
+    return await loadApprovedSignupRatings(seasonId)
+  } catch (err) {
+    console.error('Failed to load signup ratings:', err)
+    return []
+  }
+}
+
+/**
+ * A season's approved players and their ratings, highest first. Throws when
+ * the signups can't be read, so a failed read is never mistaken for an empty list.
+ */
+export async function loadApprovedSignupRatings(seasonId: string): Promise<SignupRatingRow[]> {
   const { data, error } = await supabaseAdmin
     .from('player_signups')
     .select('profile_id, discord_handle, computed_value, manual_value_override, manual_adjustment')
     .eq('season_id', seasonId)
     .eq('status', 'approved')
-  if (error) {
-    console.error('Failed to load signup ratings:', error)
-    return []
-  }
+  if (error) throw new Error(`player_signups lookup failed: ${error.message}`)
   if (!data?.length) return []
 
   const directory = await loadPlayerDirectory(data.map((s) => s.profile_id))

@@ -13,6 +13,8 @@ import { loadPerformanceFor, loadPerformanceForPlayers } from '$lib/server/signu
 import { createNotification } from '$lib/server/notifications'
 import { loadAltAccounts, syncPrimaryRiotName } from '$lib/server/players/riot-accounts'
 import { withSignupRiotIds } from '$lib/server/signups/riot-ids'
+import { inBackground } from '$lib/server/discord/announce'
+import { syncRatingsList } from '$lib/server/discord/ratings'
 
 const SELECT_COLUMNS = `
   id,
@@ -105,7 +107,7 @@ export const PATCH: RequestHandler = async ({ locals, request }) => {
 
   const { data: existing } = await supabaseAdmin
     .from('player_signups')
-    .select('id, profile_id, current_rank, peak_rank, manual_adjustment')
+    .select('id, profile_id, status, current_rank, peak_rank, manual_adjustment')
     .eq('id', id)
     .maybeSingle()
 
@@ -203,6 +205,11 @@ export const PATCH: RequestHandler = async ({ locals, request }) => {
     })
   }
 
+  // #ratings lists approved players: approving, un-approving or re-rating one changes it.
+  if (existing.status === 'approved' || updated.status === 'approved') {
+    inBackground('ratings list', syncRatingsList)
+  }
+
   // Contact details are published straight from the approved signup (the
   // player page reads it), so approving or rejecting needs no profile write.
   const [signup] = await withSignupRiotIds([updated])
@@ -215,9 +222,16 @@ export const DELETE: RequestHandler = async ({ locals, url }) => {
   const id = url.searchParams.get('id')
   if (!id) throw error(400, 'Signup id is required')
 
+  const { data: existing } = await supabaseAdmin
+    .from('player_signups')
+    .select('status')
+    .eq('id', id)
+    .maybeSingle()
+
   const { error: deleteError } = await supabaseAdmin.from('player_signups').delete().eq('id', id)
 
   if (deleteError) throw error(500, 'Failed to delete signup')
+  if (existing?.status === 'approved') inBackground('ratings list', syncRatingsList)
 
   return json({ success: true })
 }

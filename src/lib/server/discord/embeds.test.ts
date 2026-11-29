@@ -13,6 +13,8 @@ import {
   pickemLockedPayload,
   pickemOpenedPayload,
   pickemFinalPayload,
+  ratingsListLine,
+  ratingsListPayloads,
   streamAddedPayload,
   streamEndedPayload,
   streamLivePayload,
@@ -505,5 +507,48 @@ describe('leagueWeekday', () => {
     // Mon 2026-11-23 15:00 UTC = 9 AM CT Monday; 03:00 UTC Tuesday = Monday night CT.
     expect(leagueWeekday(new Date('2026-11-23T15:00:00Z'))).toBe(1)
     expect(leagueWeekday(new Date('2026-11-24T03:00:00Z'))).toBe(1)
+  })
+})
+
+describe('ratingsListPayloads', () => {
+  const rows = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      riotId: `Player_${i + 1}#NA1`,
+      discord: null,
+      score: 1000 - i,
+    }))
+
+  it('numbers players under a season header', () => {
+    const [first, ...rest] = ratingsListPayloads('Rivals 5', rows(2))
+    expect(rest).toHaveLength(0)
+    expect(first.content).toBe(
+      [
+        '**Rivals 5 player ratings**',
+        '1. Player\\_1#NA1 — **1000**',
+        '2. Player\\_2#NA1 — **999**',
+      ].join('\n')
+    )
+  })
+
+  it('says so when nobody is approved', () => {
+    expect(ratingsListPayloads('Rivals 5', [])).toEqual([
+      { content: '**Rivals 5 player ratings**\nNo approved players yet.' },
+    ])
+  })
+
+  it('continues the list in new messages, without a header, under the limit', () => {
+    const payloads = ratingsListPayloads('Rivals 5', rows(200))
+    expect(payloads.length).toBeGreaterThan(1)
+    for (const p of payloads) expect(p.content!.length).toBeLessThanOrEqual(2000)
+    expect(payloads[1].content!.startsWith('**')).toBe(false)
+    const lines = payloads.flatMap((p) => p.content!.split('\n')).slice(1)
+    expect(lines).toHaveLength(200)
+    expect(lines[199]).toBe('200. Player\\_200#NA1 — **801**')
+  })
+
+  it('falls back to the Discord handle, and marks unrated players', () => {
+    expect(ratingsListLine({ riotId: null, discord: 'someone', score: null }, 3)).toBe(
+      '3. someone — unrated'
+    )
   })
 })

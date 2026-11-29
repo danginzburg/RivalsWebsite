@@ -217,23 +217,58 @@ async function loadMaps(matchId: string) {
   })
 }
 
-/** The series' top ACS, when player stats have been imported. */
+/**
+ * The series' top ACS, when player stats have been imported. Read from the
+ * per-map rows, like the match page: player_match_stats only holds players
+ * linked to a profile and has no player name.
+ */
 async function loadMvp(matchId: string) {
-  const { data } = await supabaseAdmin
-    .from('player_match_stats')
-    .select('player_name, acs, agents')
-    .eq('match_id', matchId)
-    .not('acs', 'is', null)
-    .order('acs', { ascending: false })
-    .limit(1)
-  const top = data?.[0]
-  if (!top?.player_name) return null
-  const agent = typeof top.agents === 'string' ? top.agents.split(/[,/]/)[0]?.trim() || null : null
-  return {
-    name: (top.player_name as string).split('#')[0],
-    acs: (top.acs as number | null) ?? null,
-    agent,
+  const [{ data: rows, error }, { data: maps }] = await Promise.all([
+    supabaseAdmin
+      .from('player_match_map_stats')
+      .select('match_map_id, profile_id, team_id, player_name, agents, acs')
+      .eq('match_id', matchId)
+      .not('acs', 'is', null),
+    supabaseAdmin.from('match_maps').select('id, is_voided').eq('match_id', matchId),
+  ])
+  if (error) {
+    console.error('Failed to load map stats for the match MVP:', error)
+    return null
   }
+  const voided = new Set((maps ?? []).filter((m) => m.is_voided).map((m) => m.id as string))
+
+  const byPlayer = new Map<string, { name: string; acs: number[]; agents: string[] }>()
+  for (const row of rows ?? []) {
+    if (voided.has(row.match_map_id as string)) continue
+    const name = String(row.player_name ?? '').trim()
+    const key = row.profile_id
+      ? `p:${row.profile_id}`
+      : `n:${row.team_id ?? ''}:${name.toLowerCase()}`
+    if (!name && !row.profile_id) continue
+    const entry = byPlayer.get(key) ?? { name, acs: [], agents: [] }
+    if (!entry.name) entry.name = name
+    entry.acs.push(Number(row.acs))
+    entry.agents.push(
+      ...String(row.agents ?? '')
+        .split(/[\s,/]+/)
+        .filter(Boolean)
+    )
+    byPlayer.set(key, entry)
+  }
+
+  let top: { name: string; acs: number; agents: string[] } | null = null
+  for (const entry of byPlayer.values()) {
+    if (!entry.name) continue
+    const acs = entry.acs.reduce((a, b) => a + b, 0) / entry.acs.length
+    if (!top || acs > top.acs) top = { name: entry.name, acs, agents: entry.agents }
+  }
+  if (!top) return null
+
+  // The agent they played most across the series.
+  const counts = new Map<string, number>()
+  for (const agent of top.agents) counts.set(agent, (counts.get(agent) ?? 0) + 1)
+  const agent = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
+  return { name: top.name.split('#')[0], acs: top.acs, agent }
 }
 
 // ── Matches ─────────────────────────────────────────────────────────────────

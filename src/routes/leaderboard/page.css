@@ -387,8 +387,8 @@
     padding-right: 0.875rem;
   }
 
-  .col-seed,
   .col-maps,
+  .col-rounds,
   .team-tag {
     display: none;
   }
