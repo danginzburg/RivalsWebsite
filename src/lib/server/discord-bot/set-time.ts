@@ -77,7 +77,8 @@ export function setTimeProblem(match: SettableMatch | null): string | null {
 /** Save the time, then bring the rosters, the thread post and the Discord event up to date. */
 export async function setMatchTime(input: {
   matchId: string
-  scheduledAt: string
+  /** Null takes the time off (a rejected first time). */
+  scheduledAt: string | null
   actorProfileId: string | null
   origin: string
 }): Promise<void> {
@@ -87,7 +88,7 @@ export async function setMatchTime(input: {
     .eq('id', input.matchId)
   if (error) throw new Error(`Failed to save the time: ${error.message}`)
 
-  await notifyMatchScheduled(input.matchId, input.actorProfileId)
+  if (input.scheduledAt) await notifyMatchScheduled(input.matchId, input.actorProfileId)
   await syncMatchToDiscord(input.matchId, input.origin)
 }
 

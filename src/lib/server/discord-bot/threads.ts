@@ -454,7 +454,7 @@ export function threadOpeningMessage(
     `${teamMention(match.team_a)} vs ${teamMention(match.team_b)}`,
     `This is your thread for **${threadTitle(match)}** (Bo${match.best_of ?? 3}): ${url}`,
     '',
-    '1. Agree a match time here, then propose it with `/set-time`. Staff approve it.',
+    '1. Agree a match time here, then set it with `/set-time`. Add the stream with `/stream`.',
     '2. Run the map veto and post the log here (or type it out, e.g. “VP bans Lotus …”). It’s copied to the match.',
   ]
   if (mapPool && mapPool.length > 0) lines.push('', `-# Map pool: ${mapPool.join(', ')}`)
