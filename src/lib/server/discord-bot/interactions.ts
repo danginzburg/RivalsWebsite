@@ -1,7 +1,7 @@
 import { supabaseAdmin } from '$lib/supabase/admin'
 import { loadActiveSeasonTeams, siteOrigin } from '$lib/server/discord-events/sync'
 import { matchUrl, parseMatchTitle } from '$lib/server/discord-events/plan'
-import { LINK_MATCH, SET_TIME } from './commands'
+import { CREATE_MATCH, LINK_MATCH, SET_TIME, STREAM } from './commands'
 import { editOriginalResponse } from '$lib/server/discord-events/api'
 import { inBackground } from '$lib/server/discord/announce'
 import { profileForDiscordUser } from '$lib/server/discord-events/sync'
@@ -42,6 +42,28 @@ import {
   vetoPromptClosed,
   type ThreadMatch,
 } from './threads'
+import {
+  matchCreatedMessage,
+  parseReviewButtonId,
+  parseStreamLink,
+  pickMatchTeams,
+  reviewClosedMessage,
+  streamSetMessage,
+  timeSetForReviewMessage,
+  vetoUrl,
+  type CreatorTeam,
+} from './review'
+import {
+  createThreadMatch,
+  flagTimeForReview,
+  loadReview,
+  loadRosteredTeams,
+  loadSeasonTeam,
+  loadThreadMatchState,
+  removeThreadMatch,
+  setThreadStream,
+  settleReview,
+} from './thread-match'
 
 /**
  * Answers to the interactions Discord POSTs to /api/discord/interactions.
@@ -96,13 +118,14 @@ function reply(content: string, ephemeral = false): InteractionResponse {
  */
 export function linkMatchChannelProblem(
   channel: Interaction['channel'],
-  forumId: string | null
+  forumId: string | null,
+  command = 'link-match'
 ): string | null {
   if (!channel || !THREAD_TYPES.has(channel.type)) {
-    return 'Run `/link-match` inside the match’s scheduling thread.'
+    return `Run \`/${command}\` inside the match’s scheduling thread.`
   }
   if (forumId && channel.parent_id !== forumId) {
-    return 'Run `/link-match` inside a thread in the match scheduling forum.'
+    return `Run \`/${command}\` inside a thread in the match scheduling forum.`
   }
   return null
 }
@@ -165,7 +188,7 @@ async function runSetTime(
   }
   const matchId = await matchForThread(threadId)
   if (!matchId) {
-    return reply('This thread isn’t linked to a match yet. Run `/link-match` first.', true)
+    return reply('This thread has no match yet. Create it with `/create-match` first.', true)
   }
   const match = await loadSettableMatch(matchId)
   const problem = setTimeProblem(match)
@@ -178,37 +201,356 @@ async function runSetTime(
   )
   if (!parsed.ok) return reply(parsed.error, true)
 
-  if (!canSetMatchTime(interaction.member)) {
-    const proposal = timeProposalMessage(
-      match!.pairing,
-      matchId,
-      parsed.unix,
-      interaction.member?.user?.id ?? null
-    )
-    return { type: Response.Message, data: { ...proposal } }
-  }
-
   const { application_id: appId, token } = interaction
   if (!appId || !token) return reply('Discord sent an incomplete request. Try again.', true)
 
-  const moved = Boolean(match!.scheduled_at)
+  // Staff set it outright. A player's time takes effect too, so a last-minute
+  // match isn't held up, and staff get buttons to keep it or undo it.
+  const isStaff = canSetMatchTime(interaction.member)
+  const userId = interaction.member?.user?.id ?? null
+  const previous = match!.scheduled_at
+  const previousUnix = previous ? Math.floor(new Date(previous).getTime() / 1000) : null
+  if (previousUnix === parsed.unix) {
+    return reply(`**${match!.pairing}** is already set for <t:${parsed.unix}:F>.`, true)
+  }
   inBackground('set match time', async () => {
-    let content: string
+    let body: Record<string, unknown>
     try {
       await setMatchTime({
         matchId,
         scheduledAt: parsed.iso,
-        actorProfileId: await profileForDiscordUser(interaction.member?.user?.id),
+        actorProfileId: await profileForDiscordUser(userId),
         origin: siteOrigin(requestOrigin),
       })
-      content = setTimeConfirmation(match!.pairing, parsed.unix, moved)
+      if (isStaff) {
+        await settleReview(matchId, 'time', null)
+        body = {
+          content: setTimeConfirmation(match!.pairing, parsed.unix, Boolean(previous)),
+          allowed_mentions: { parse: [] },
+        }
+      } else {
+        await flagTimeForReview(matchId, { by: userId, from: previous, to: parsed.iso })
+        body = timeSetForReviewMessage({
+          pairing: match!.pairing,
+          matchId,
+          unix: parsed.unix,
+          previousUnix,
+          setterId: userId,
+        })
+      }
     } catch (err) {
       console.error('set-time failed:', err)
-      content = 'Something went wrong saving the time. Nothing was changed; try again in a minute.'
+      body = {
+        content: 'Something went wrong saving the time. Try again in a minute.',
+        allowed_mentions: { parse: [] },
+      }
     }
-    await editOriginalResponse(appId, token, { content, allowed_mentions: { parse: [] } })
+    await editOriginalResponse(appId, token, body)
   })
   return { type: Response.DeferredMessage }
+}
+
+/** Option values as typed: the focused one, for autocomplete. */
+function focusedOption(interaction: Interaction): { name: string; typed: string } {
+  const focused = interaction.data?.options?.find((o) => o.focused)
+  return {
+    name: focused?.name ?? '',
+    typed: typeof focused?.value === 'string' ? focused.value.trim() : '',
+  }
+}
+
+/** Ignoring case, spaces and punctuation, as the title linker does. */
+function loose(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, '')
+}
+
+/** A team option: the id the picker sends, or a name or tag typed in full. */
+async function resolveTeamOption(value: string): Promise<CreatorTeam | null> {
+  if (!value) return null
+  if (UUID_RE.test(value)) return loadSeasonTeam(value)
+  const wanted = loose(value)
+  const teams = await loadActiveSeasonTeams()
+  const found = teams.find((t) => loose(t.name) === wanted || (t.tag && loose(t.tag) === wanted))
+  return found ? { id: found.id, name: found.name } : null
+}
+
+async function autocompleteCreateMatch(interaction: Interaction): Promise<InteractionResponse> {
+  const { name } = focusedOption(interaction)
+  if (name === 'date' || name === 'time') return autocompleteSetTime(interaction)
+  const { typed } = focusedOption(interaction)
+  const words = typed.toLowerCase().split(/\s+/).filter(Boolean)
+  const teams = await loadActiveSeasonTeams()
+  const choices = teams
+    .filter((t) => {
+      const text = `${t.name} ${t.tag ?? ''}`.toLowerCase()
+      return words.every((w) => text.includes(w))
+    })
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .slice(0, 25)
+    .map((t) => ({
+      name: (t.tag ? `${t.name} (${t.tag})` : t.name).slice(0, 100),
+      value: t.id,
+    }))
+  return { type: Response.AutocompleteResult, data: { choices } }
+}
+
+/**
+ * `/create-match` in a thread: the match goes on the site at once, linked to
+ * the thread, with its veto link and (if given) its time. A player creates it
+ * for their own team, and staff get buttons to approve or remove it.
+ */
+async function runCreateMatch(
+  interaction: Interaction,
+  requestOrigin: string
+): Promise<InteractionResponse> {
+  const problem = linkMatchChannelProblem(interaction.channel, schedulingForumId(), 'create-match')
+  if (problem) return reply(problem, true)
+  const threadId = interaction.channel!.id
+  const origin = siteOrigin(requestOrigin)
+
+  const linkedId = await matchForThread(threadId)
+  if (linkedId) {
+    const linked = await loadThreadMatchState(linkedId)
+    if (linked && (linked.status === 'scheduled' || linked.status === 'live')) {
+      return reply(
+        `This thread is already for **${linked.pairing}**: ${matchUrl(origin, linked.id)}\n` +
+          'Use `/set-time` to change its time. Staff can point the thread elsewhere with `/link-match`.',
+        true
+      )
+    }
+  }
+
+  const teamValue = optionValue(interaction, 'team')
+  const userId = interaction.member?.user?.id ?? null
+  // Independent lookups, side by side: Discord wants an answer within 3 seconds.
+  const [opponent, team, profileId] = await Promise.all([
+    resolveTeamOption(optionValue(interaction, 'opponent')),
+    teamValue ? resolveTeamOption(teamValue) : Promise.resolve(null),
+    profileForDiscordUser(userId),
+  ])
+  if (!opponent) return reply('Pick the opponent from the list as you type.', true)
+  if (teamValue && !team) return reply('Pick your team from the list as you type.', true)
+
+  const bestOfRaw = interaction.data?.options?.find((o) => o.name === 'best-of')?.value
+  const bestOf: 3 | 5 = bestOfRaw === 5 ? 5 : 3
+
+  const date = optionValue(interaction, 'date')
+  const time = optionValue(interaction, 'time')
+  let scheduled: { iso: string; unix: number } | null = null
+  if (date || time) {
+    if (!date || !time) return reply('Give both `date` and `time`, or neither.', true)
+    const parsed = parseMatchTime(date, time, new Date())
+    if (!parsed.ok) return reply(parsed.error, true)
+    scheduled = { iso: parsed.iso, unix: parsed.unix }
+  }
+
+  const isStaff = canSetMatchTime(interaction.member)
+  const picked = pickMatchTeams({
+    isStaff,
+    ownTeams: await loadRosteredTeams(profileId),
+    team,
+    opponent,
+  })
+  if (!picked.ok) return reply(picked.error, true)
+
+  const { application_id: appId, token } = interaction
+  if (!appId || !token) return reply('Discord sent an incomplete request. Try again.', true)
+
+  inBackground('create match', async () => {
+    let body: unknown
+    try {
+      const matchId = await createThreadMatch({
+        threadId,
+        teamA: picked.teamA,
+        teamB: picked.teamB,
+        bestOf,
+        scheduledAt: scheduled?.iso ?? null,
+        creatorDiscordId: userId,
+        creatorProfileId: profileId,
+        needsReview: !isStaff,
+        origin,
+      })
+      body = matchCreatedMessage({
+        pairing: `${picked.teamA.name} vs ${picked.teamB.name}`,
+        bestOf,
+        matchId,
+        matchUrl: matchUrl(origin, matchId),
+        vetoUrl: vetoUrl(origin, matchId),
+        unix: scheduled?.unix ?? null,
+        creatorId: userId,
+        needsReview: !isStaff,
+      })
+    } catch (err) {
+      console.error('create-match failed:', err)
+      body = {
+        content: 'Something went wrong creating the match. Try again in a minute.',
+        allowed_mentions: { parse: [] },
+      }
+    }
+    await editOriginalResponse(appId, token, body)
+  })
+  return { type: Response.DeferredMessage }
+}
+
+/** `/stream` in a linked thread: the link becomes the match's primary stream. */
+async function runStream(
+  interaction: Interaction,
+  requestOrigin: string
+): Promise<InteractionResponse> {
+  const problem = linkMatchChannelProblem(interaction.channel, schedulingForumId(), 'stream')
+  if (problem) return reply(problem, true)
+  const matchId = await matchForThread(interaction.channel!.id)
+  if (!matchId) {
+    return reply('This thread has no match yet. Create it with `/create-match` first.', true)
+  }
+  const match = await loadSettableMatch(matchId)
+  const matchProblem = setTimeProblem(match)
+  if (matchProblem) return reply(matchProblem, true)
+  const link = parseStreamLink(optionValue(interaction, 'link'))
+  if (!link) {
+    return reply(
+      'That isn’t a Twitch, YouTube or Kick link, e.g. `https://twitch.tv/yourchannel`.',
+      true
+    )
+  }
+
+  const { application_id: appId, token } = interaction
+  if (!appId || !token) return reply('Discord sent an incomplete request. Try again.', true)
+  const userId = interaction.member?.user?.id ?? null
+  inBackground('set stream', async () => {
+    let body: unknown
+    try {
+      await setThreadStream(matchId, link, siteOrigin(requestOrigin))
+      body = streamSetMessage(match!.pairing, link, userId)
+    } catch (err) {
+      console.error('stream failed:', err)
+      body = {
+        content: 'Something went wrong saving the stream. Try again in a minute.',
+        allowed_mentions: { parse: [] },
+      }
+    }
+    await editOriginalResponse(appId, token, body)
+  })
+  return { type: Response.DeferredMessage }
+}
+
+const sameSecond = (iso: string | null, unix: number) =>
+  iso != null && Math.floor(new Date(iso).getTime() / 1000) === unix
+
+/**
+ * Staff answering a review prompt: a match or a time a player set from the
+ * thread, which is already live. Approve just clears the flag. Reject removes
+ * the match, or puts the time back as it was before.
+ */
+async function answerReview(
+  interaction: Interaction,
+  requestOrigin: string
+): Promise<InteractionResponse> {
+  const button = parseReviewButtonId(interaction.data?.custom_id ?? '')
+  const threadId = interaction.channel_id ?? interaction.channel?.id
+  if (!button || !threadId) return reply('This button isn’t supported.', true)
+  if (!canSetMatchTime(interaction.member)) {
+    return reply(
+      'Only staff (Manage Threads, Manage Events or Administrator) can review this.',
+      true
+    )
+  }
+  const userId = interaction.member?.user?.id ?? null
+  const [match, review] = await Promise.all([
+    loadSettableMatch(button.matchId),
+    loadReview(button.matchId),
+  ])
+  if (!match || !review) {
+    return closePrompt(
+      reviewClosedMessage('stale', 'This match', null, 'it’s no longer on the site')
+    )
+  }
+
+  const { application_id: appId, token } = interaction
+  if (!appId || !token) return reply('Discord sent an incomplete request. Try again.', true)
+  const origin = siteOrigin(requestOrigin)
+
+  if (button.kind === 'match') {
+    const subject = `**${match.pairing}** created from this thread`
+    if (!review.match)
+      return closePrompt(reviewClosedMessage('stale', subject, null, 'already reviewed'))
+    inBackground('review match', async () => {
+      let body: unknown
+      try {
+        const reviewer = await profileForDiscordUser(userId)
+        if (button.action === 'approve') {
+          await settleReview(button.matchId, 'match', reviewer)
+          body = reviewClosedMessage('approved', subject, userId)
+        } else {
+          const outcome = await removeThreadMatch(button.matchId, threadId, origin)
+          body =
+            outcome === 'played'
+              ? reviewClosedMessage(
+                  'stale',
+                  subject,
+                  null,
+                  'it has been played, so edit it on the site'
+                )
+              : reviewClosedMessage(
+                  'rejected',
+                  subject,
+                  userId,
+                  'It’s off the site and Discord; run `/create-match` again to set it up correctly.'
+                )
+        }
+      } catch (err) {
+        console.error('review match failed:', err)
+        return
+      }
+      await editOriginalResponse(appId, token, body)
+    })
+    return { type: Response.DeferredUpdate }
+  }
+
+  const subject = `The time <t:${button.unix}:F> for **${match.pairing}**`
+  if (!review.time || !sameSecond(review.time.to, button.unix)) {
+    return closePrompt(reviewClosedMessage('stale', subject, null, 'the time has changed since'))
+  }
+  if (!sameSecond(match.scheduled_at, button.unix)) {
+    return closePrompt(reviewClosedMessage('stale', subject, null, 'the match was moved since'))
+  }
+  inBackground('review time', async () => {
+    let body: unknown
+    try {
+      const reviewer = await profileForDiscordUser(userId)
+      if (button.action === 'approve') {
+        await settleReview(button.matchId, 'time', reviewer)
+        body = reviewClosedMessage('approved', subject, userId)
+      } else {
+        const back = review.time!.from
+        if (setTimeProblem(match)) {
+          body = reviewClosedMessage('stale', subject, null, 'the match is over')
+        } else {
+          await setMatchTime({
+            matchId: button.matchId,
+            scheduledAt: back,
+            actorProfileId: reviewer,
+            origin,
+          })
+          await settleReview(button.matchId, 'time', reviewer)
+          const unixBack = back ? Math.floor(new Date(back).getTime() / 1000) : null
+          body = reviewClosedMessage(
+            'rejected',
+            subject,
+            userId,
+            unixBack
+              ? `It’s back to <t:${unixBack}:F>.`
+              : 'The match has no time again; set one with `/set-time`.'
+          )
+        }
+      }
+    } catch (err) {
+      console.error('review time failed:', err)
+      return
+    }
+    await editOriginalResponse(appId, token, body)
+  })
+  return { type: Response.DeferredUpdate }
 }
 
 async function runLinkMatch(
@@ -357,6 +699,10 @@ export async function handleInteraction(
 ): Promise<InteractionResponse> {
   if (interaction.type === InteractionType.Ping) return { type: Response.Pong }
   if (interaction.type === InteractionType.Component) {
+    if (interaction.data?.custom_id?.startsWith('rv:')) {
+      return answerReview(interaction, requestOrigin)
+    }
+    // Proposals posted before player times took effect at once.
     if (interaction.data?.custom_id?.startsWith('time:')) {
       return answerTimeProposal(interaction, requestOrigin)
     }
@@ -375,6 +721,17 @@ export async function handleInteraction(
   if (command === SET_TIME.name) {
     if (interaction.type === InteractionType.Autocomplete) return autocompleteSetTime(interaction)
     if (interaction.type === InteractionType.Command) return runSetTime(interaction, requestOrigin)
+  }
+  if (command === CREATE_MATCH.name) {
+    if (interaction.type === InteractionType.Autocomplete) {
+      return autocompleteCreateMatch(interaction)
+    }
+    if (interaction.type === InteractionType.Command) {
+      return runCreateMatch(interaction, requestOrigin)
+    }
+  }
+  if (command === STREAM.name && interaction.type === InteractionType.Command) {
+    return runStream(interaction, requestOrigin)
   }
   return reply('This command isn’t supported.', true)
 }

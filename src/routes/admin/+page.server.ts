@@ -280,6 +280,7 @@ export const load = async ({ locals }: { locals: App.Locals }) => {
       scheduled_at,
       ended_at,
       metadata,
+      discord_review,
       team_a_id,
       team_b_id,
       winner_team_id,

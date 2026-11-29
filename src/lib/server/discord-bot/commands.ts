@@ -26,8 +26,7 @@ export const LINK_MATCH = {
 
 export const SET_TIME = {
   name: 'set-time',
-  description:
-    'Set this match’s start time (Central time); players propose it for staff to approve',
+  description: 'Set this match’s start time (Central time); staff review times set by players',
   type: 1,
   contexts: [0],
   options: [
@@ -48,4 +47,69 @@ export const SET_TIME = {
   ],
 } as const
 
-export const COMMANDS = [LINK_MATCH, SET_TIME]
+/** Discord's application command option type for an integer. */
+const INTEGER_OPTION = 4
+
+export const CREATE_MATCH = {
+  name: 'create-match',
+  description: 'Create this thread’s match on the site, with an optional start time',
+  type: 1,
+  contexts: [0],
+  options: [
+    {
+      type: STRING_OPTION,
+      name: 'opponent',
+      description: 'The team you’re playing',
+      required: true,
+      autocomplete: true,
+    },
+    {
+      type: INTEGER_OPTION,
+      name: 'best-of',
+      description: 'Series length (default Bo3)',
+      required: false,
+      choices: [
+        { name: 'Bo3', value: 3 },
+        { name: 'Bo5', value: 5 },
+      ],
+    },
+    {
+      type: STRING_OPTION,
+      name: 'date',
+      description: 'The day, if agreed: Fri, tomorrow, 11/28 or Nov 28',
+      required: false,
+      autocomplete: true,
+    },
+    {
+      type: STRING_OPTION,
+      name: 'time',
+      description: 'Central time, if agreed: 7pm or 7:30 PM',
+      required: false,
+      autocomplete: true,
+    },
+    {
+      type: STRING_OPTION,
+      name: 'team',
+      description: 'Your team, if you’re on more than one (staff: the other side)',
+      required: false,
+      autocomplete: true,
+    },
+  ],
+} as const
+
+export const STREAM = {
+  name: 'stream',
+  description: 'Set the stream link for this thread’s match (Twitch, YouTube or Kick)',
+  type: 1,
+  contexts: [0],
+  options: [
+    {
+      type: STRING_OPTION,
+      name: 'link',
+      description: 'e.g. https://twitch.tv/yourchannel',
+      required: true,
+    },
+  ],
+} as const
+
+export const COMMANDS = [CREATE_MATCH, SET_TIME, STREAM, LINK_MATCH]

@@ -283,6 +283,8 @@ export type AdminMatch = {
     | { map_vetoes?: string[] | null; designation?: string | null; out_of_group?: boolean }
     | Record<string, unknown>
     | null
+  /** What a player set from the match's Discord thread that staff haven't reviewed. */
+  discord_review?: Record<string, unknown> | null
   team_a_id: string
   team_b_id: string
   winner_team_id: string | null

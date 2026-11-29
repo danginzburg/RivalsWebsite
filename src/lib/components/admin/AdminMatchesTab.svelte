@@ -11,6 +11,7 @@
   } from '$lib/admin/options'
   import { teamName, toDatetimeLocal } from '$lib/admin/match-ui'
   import { resolveMatchStageKey } from '$lib/stats/sections'
+  import { reviewLabel } from '$lib/matches/discordReview'
   import type { AdminMatch, MatchEditState, MatchStreamFormState } from '$lib/admin/types'
 
   interface Props {
@@ -116,6 +117,24 @@
     onFetchMatchMaps,
     onToggleMapVoided,
   }: Props = $props()
+
+  // Approving a Discord-thread review only clears a flag, so the row updates
+  // here rather than reloading the whole list.
+  let reviewedIds = $state(new Set<string>())
+  let reviewingId = $state<string | null>(null)
+
+  async function approveReview(matchId: string) {
+    reviewingId = matchId
+    try {
+      const res = await fetch(`/api/admin/matches/${matchId}/review`, { method: 'POST' })
+      if (!res.ok) throw new Error(await res.text())
+      reviewedIds = new Set([...reviewedIds, matchId])
+    } catch (err) {
+      alert(`Couldn’t approve: ${(err as Error).message}`)
+    } finally {
+      reviewingId = null
+    }
+  }
 
   /**
    * New matches land in whichever season is being viewed, so the form says
@@ -338,6 +357,17 @@
                 </div>
               </div>
               <div class="flex items-center gap-2">
+                {#if reviewLabel(match.discord_review) && !reviewedIds.has(match.id)}
+                  <span
+                    class="rounded-full px-2 py-1 text-xs font-bold"
+                    style="background: rgba(96,165,250,0.16); color: #93c5fd;"
+                    title="{reviewLabel(
+                      match.discord_review
+                    )}. Set from the Discord thread and already live; open to approve."
+                  >
+                    Review
+                  </span>
+                {/if}
                 {#if match.metadata?.out_of_group === true}
                   <span
                     class="rounded-full px-2 py-1 text-xs font-bold"
@@ -369,6 +399,25 @@
             </button>
 
             {#if expandedAdminMatchId === match.id}
+              {#if reviewLabel(match.discord_review) && !reviewedIds.has(match.id)}
+                <div
+                  class="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg p-2 text-xs"
+                  style="background: rgba(96,165,250,0.1); color: var(--text);"
+                >
+                  <span>
+                    {reviewLabel(match.discord_review)}: set by a player from the Discord thread and
+                    already live. Approve to keep it, or edit / delete the match to undo it.
+                  </span>
+                  <button
+                    type="button"
+                    class="admin-btn admin-btn-sm admin-btn-go"
+                    disabled={reviewingId === match.id}
+                    onclick={() => approveReview(match.id)}
+                  >
+                    {reviewingId === match.id ? 'Approving…' : 'Approve'}
+                  </button>
+                </div>
+              {/if}
               <div class="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
                 <input
                   type="number"
