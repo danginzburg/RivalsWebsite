@@ -5,6 +5,7 @@ import { supabaseAdmin } from '$lib/supabase/admin'
 import { createNotification } from '$lib/server/notifications'
 import { parseRegion } from '$lib/server/matches/riot-series'
 import {
+  applySeriesForfeit,
   applySubmission,
   evaluateSubmission,
   loadReportableMatch,
@@ -17,7 +18,8 @@ import {
  *
  * Approving re-fetches the submitted links and imports them onto the match —
  * the same write an automatic submission makes — with the hand-entered forfeit
- * map, if any. The reasons it was held are not re-checked: the admin has read
+ * map, if any. A whole-series forfeit is recorded as a no-show forfeit instead
+ * (winner takes the series, no maps). The reasons it was held are not re-checked: the admin has read
  * them and is overriding. Anything the admin wants changed first (other links,
  * a different forfeit) goes through the full importer instead.
  */
@@ -39,7 +41,10 @@ export const POST: RequestHandler = async ({ locals, params, request }) => {
   const report = data as unknown as MatchReportRow
   if (report.status !== 'pending') throw error(409, 'This submission has already been reviewed.')
 
-  if (action === 'approve') {
+  if (action === 'approve' && report.series_forfeit) {
+    const match = await loadReportableMatch(report.match_id)
+    await applySeriesForfeit(match, report.series_forfeit, admin.id)
+  } else if (action === 'approve') {
     const match = await loadReportableMatch(report.match_id)
     const { series } = await evaluateSubmission({
       match,

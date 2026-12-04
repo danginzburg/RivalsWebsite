@@ -7,6 +7,8 @@ import { parseForfeitMap, parseRegion } from '$lib/server/matches/riot-series'
 import {
   applySubmission,
   captainTeamForMatch,
+  parseSeriesForfeit,
+  seriesForfeitReviewReasons,
   evaluateSubmission,
   isMatchConcluded,
   loadReportableMatch,
@@ -50,6 +52,61 @@ export const POST: RequestHandler = async ({ locals, params, request }) => {
     typeof body.note === 'string' && body.note.trim() ? body.note.trim().slice(0, NOTE_MAX) : null
   // The league plays on NA servers; a captain never picks a region.
   const region = parseRegion('na')
+  const seriesForfeit = parseSeriesForfeit(body.seriesForfeit, match)
+
+  if (seriesForfeit) {
+    // No maps to check, so a series forfeit always waits for an admin.
+    const reasons = await seriesForfeitReviewReasons(match, note)
+    if (dryRun) {
+      return json({
+        success: true,
+        dryRun: true,
+        preview: null,
+        vetoLines,
+        reviewReasons: reasons,
+        willApply: false,
+      })
+    }
+    if (vetoVersion) await saveMatchVeto(match.id, vetoVersion, vetoLines)
+    const { data: report, error: insertError } = await supabaseAdmin
+      .from('match_reports')
+      .insert({
+        match_id: match.id,
+        team_id: captainTeamId,
+        submitted_by_profile_id: profile.id,
+        tracker_input: '',
+        region,
+        veto_lines: vetoLines,
+        series_forfeit: seriesForfeit,
+        note,
+        preview: null,
+        status: 'pending',
+        review_reasons: reasons,
+      })
+      .select('id')
+      .single()
+    if (insertError || !report) {
+      console.error('Failed to record captain series forfeit:', insertError)
+      throw error(500, 'Failed to save the submission. Try again.')
+    }
+    const reportId = report.id as string
+    inBackground('match report alert', () =>
+      postAdminAlert(reportId, {
+        kind: 'match_report',
+        submitter: profile.display_name ?? null,
+        matchId: match.id,
+        matchLabel: null,
+        reasons,
+      })
+    )
+    return json({
+      success: true,
+      outcome: 'pending',
+      reportId,
+      reviewReasons: reasons,
+      preview: null,
+    })
+  }
 
   if (!trackerInput && !forfeitMap) {
     if (!vetoVersion) throw error(400, 'Paste the veto log or the tracker links.')

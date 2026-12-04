@@ -200,12 +200,12 @@ function stripForfeitFromMetadata(meta: Record<string, unknown> | null | undefin
 
 /** Preserve match metadata saved while maps and stats were being imported. */
 async function saveImportedResult(
-  match: MatchRow,
+  match: Pick<MatchRow, 'id' | 'metadata'>,
   result: {
     team_a_score: number
     team_b_score: number
     winner_team_id: string | null
-    stage: SectionKey
+    stage: string
   },
   metadataPatch: Record<string, unknown>
 ) {
@@ -1050,6 +1050,46 @@ export async function importNoShowForfeit({
   const canonicalAScore = match.team_a_id === importedTeamA.id ? teamAScore : teamBScore
   const canonicalBScore = match.team_b_id === importedTeamB.id ? teamBScore : teamAScore
 
+  const result = await writeNoShowForfeit(match, {
+    winnerTeamId,
+    teamAScore: canonicalAScore,
+    teamBScore: canonicalBScore,
+    bestOf,
+    stage,
+    displayName,
+    adminProfileId,
+    announce,
+  })
+  return json(result)
+}
+
+/**
+ * Record an existing match as a no-show forfeit: clear any maps and stats it
+ * held, set the series score and winner, and tag who forfeited. Scores are the
+ * match's own team A / team B. Shared by the admin importer and an approved
+ * captain series-forfeit submission.
+ */
+export async function writeNoShowForfeit(
+  match: Pick<MatchRow, 'id' | 'team_a_id' | 'team_b_id' | 'metadata'>,
+  opts: {
+    winnerTeamId: string
+    teamAScore: number
+    teamBScore: number
+    bestOf: number
+    stage: string
+    displayName: string
+    adminProfileId: string
+    reason?: string | null
+    announce?: boolean
+  }
+) {
+  const { winnerTeamId, stage, displayName, adminProfileId, announce = false } = opts
+  const canonicalAScore = opts.teamAScore
+  const canonicalBScore = opts.teamBScore
+  if (winnerTeamId !== match.team_a_id && winnerTeamId !== match.team_b_id) {
+    throw error(400, 'The forfeit winner must be one of the match teams')
+  }
+
   const { data: existingMaps, error: existingMapsError } = await supabaseAdmin
     .from('match_maps')
     .select('id')
@@ -1081,6 +1121,7 @@ export async function importNoShowForfeit({
       forfeit: {
         kind: 'no_show',
         forfeiting_team_id: forfeitingTeamId,
+        ...(opts.reason ? { reason: opts.reason } : {}),
       },
     }
   )
@@ -1099,13 +1140,13 @@ export async function importNoShowForfeit({
 
   if (announce) inBackground('match result', () => postMatchResult(match.id))
 
-  return json({
-    success: true,
+  return {
+    success: true as const,
     matchId: match.id,
     mapIds: [] as string[],
     teamAScore: canonicalAScore,
     teamBScore: canonicalBScore,
     unresolvedPlayers: [] as string[],
     refreshedBatches,
-  })
+  }
 }

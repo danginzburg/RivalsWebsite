@@ -11,6 +11,10 @@
     trackerInput: string
     vetoLines: string[]
     forfeitMap: { winnerTeamId: string; order: number; label: string | null } | null
+    seriesForfeit: { winnerTeamId: string; reason: string | null } | null
+    teamAId: string | null
+    teamAName: string | null
+    teamBName: string | null
     note: string | null
     reviewReasons: string[]
     preview: {
@@ -124,6 +128,17 @@
             <p class="note"><b>Captain's note:</b> {report.note}</p>
           {/if}
 
+          {#if report.seriesForfeit}
+            <p class="note">
+              <b>Series forfeit:</b>
+              {report.seriesForfeit.winnerTeamId === report.teamAId
+                ? report.teamAName
+                : report.teamBName} wins by forfeit{report.seriesForfeit.reason
+                ? ` — ${report.seriesForfeit.reason}`
+                : ''}. Approving records a no-show forfeit with no maps or stats.
+            </p>
+          {/if}
+
           {#if report.preview}
             <ul class="maps">
               {#each report.preview.maps as map, i (map.matchId)}
@@ -148,13 +163,13 @@
             </p>
           {/if}
 
-          <details class="raw">
-            <summary class="admin-hint">Submitted links and veto</summary>
-            <pre>{report.trackerInput}</pre>
-            {#if report.vetoLines.length > 0}
-              <pre>{report.vetoLines.join('\n')}</pre>
-            {/if}
-          </details>
+          {#if report.trackerInput || report.vetoLines.length > 0}<details class="raw">
+              <summary class="admin-hint">Submitted links and veto</summary>
+              <pre>{report.trackerInput}</pre>
+              {#if report.vetoLines.length > 0}
+                <pre>{report.vetoLines.join('\n')}</pre>
+              {/if}
+            </details>{/if}
 
           {#if errorById[report.id]}
             <div class="admin-alert admin-alert-error">{errorById[report.id]}</div>
@@ -195,7 +210,7 @@
               onclick={() => review(report, 'approve')}
             >
               {#if busyId === report.id}<Loader2 size={14} class="animate-spin" />{/if}
-              Approve &amp; import
+              {report.seriesForfeit ? 'Approve forfeit' : 'Approve & import'}
             </button>
           </div>
         </article>

@@ -24,6 +24,8 @@ export const DISCORD_CHANNELS = {
   prod: 'DISCORD_WEBHOOK_PROD',
   /** #rivals-annoucements (pick'ems) */
   announcements: 'DISCORD_WEBHOOK_ANNOUNCEMENTS',
+  /** #ratings: a running list of every approved player's rating, edited in place. */
+  ratings: 'DISCORD_WEBHOOK_RATINGS',
   /** Private staff channel (moderation queue alerts) */
   admin: 'DISCORD_WEBHOOK_ADMIN',
 } as const

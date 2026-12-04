@@ -20,6 +20,8 @@ type EntryRow = {
   losses: number | null
   map_wins: number | null
   map_losses: number | null
+  round_wins: number | null
+  round_losses: number | null
   round_diff: number | null
 }
 
@@ -42,6 +44,9 @@ export type StandingsRow = {
     maps_played: number
     map_wins: number
     map_losses: number
+    /** Null when the batch did not record rounds won/lost (CSV imports). */
+    round_wins: number | null
+    round_losses: number | null
     round_diff: number
   } | null
 }
@@ -56,7 +61,23 @@ const ZEROED_STATS: NonNullable<StandingsRow['stats']> = {
   maps_played: 0,
   map_wins: 0,
   map_losses: 0,
+  round_wins: 0,
+  round_losses: 0,
   round_diff: 0,
+}
+
+/**
+ * Rounds won and lost. CSV imports only carry the differential and store both
+ * as 0, so a 0–0 record next to a non-zero differential means "not recorded".
+ */
+function roundRecord(entry: EntryRow) {
+  const wins = safeNumber(entry.round_wins)
+  const losses = safeNumber(entry.round_losses)
+  const unrecorded = wins === 0 && losses === 0 && safeNumber(entry.round_diff) !== 0
+  return {
+    round_wins: unrecorded ? null : wins,
+    round_losses: unrecorded ? null : losses,
+  }
 }
 
 type BatchRow = {
@@ -168,7 +189,7 @@ export async function loadStandings(seasonCode?: string) {
       ? await supabaseAdmin
           .from('leaderboard_entries')
           .select(
-            'team_id, rank, points, matches_played, wins, losses, map_wins, map_losses, round_diff'
+            'team_id, rank, points, matches_played, wins, losses, map_wins, map_losses, round_wins, round_losses, round_diff'
           )
           .eq('import_batch_id', batch.id)
           .in('team_id', teamIds)
@@ -200,6 +221,7 @@ export async function loadStandings(seasonCode?: string) {
             maps_played: safeNumber(entry.map_wins) + safeNumber(entry.map_losses),
             map_wins: safeNumber(entry.map_wins),
             map_losses: safeNumber(entry.map_losses),
+            ...roundRecord(entry),
             round_diff: safeNumber(entry.round_diff),
           }
         : /*
