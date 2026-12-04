@@ -41,3 +41,7 @@ describe('seriesScore', () => {
     expect(seriesScore([w(13, 5), w(9, 13), w(14, 12)])).toEqual({ a: 2, b: 1 })
   })
 })
+
+it('accepts a completed one-map BO1 series', () => {
+  expect(checkSeriesScore([{ teamARounds: 13, teamBRounds: 7 }], 1)).toBeNull()
+})

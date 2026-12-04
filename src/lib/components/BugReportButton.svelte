@@ -5,9 +5,10 @@
   interface Props {
     /** Whether a viewer is signed in — bug reports require an account. */
     signedIn: boolean
+    inline?: boolean
   }
 
-  let { signedIn }: Props = $props()
+  let { signedIn, inline = false }: Props = $props()
 
   let open = $state(false)
   let description = $state('')
@@ -75,6 +76,7 @@
 <button
   type="button"
   class="bug-fab"
+  class:bug-fab-inline={inline}
   onclick={openForm}
   title="Report a bug"
   aria-label="Report a bug"

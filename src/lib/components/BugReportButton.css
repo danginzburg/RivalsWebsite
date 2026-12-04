@@ -176,3 +176,14 @@
     padding: 0.6rem;
   }
 }
+
+.bug-fab-inline {
+  position: static;
+  margin: 0 1rem 1rem;
+  padding: 0.55rem 0.85rem;
+  min-height: 2.75rem;
+}
+
+.bug-fab-inline .bug-fab-label {
+  display: inline;
+}

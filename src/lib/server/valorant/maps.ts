@@ -1,3 +1,4 @@
+import type { VetoActionRow } from '$lib/matches/veto'
 /**
  * Map art from valorant-api.com, used to illustrate the map-veto list.
  *
@@ -73,6 +74,11 @@ async function fetchLookup(): Promise<MapLookup> {
   return lookup
 }
 
+/** Full loading-screen art for a stored map name, for the tall veto cards. */
+export function mapSplashFor(lookup: MapLookup, name: string): string | null {
+  return lookup.get(normalize(name))?.splash ?? null
+}
+
 /**
  * Cached map-name → art lookup. A failed fetch is not cached, so the next
  * veto-bearing page retries rather than showing text for a whole day.
@@ -127,10 +133,10 @@ export function resolveMapPool(names: string[], lookup: MapLookup): MapPoolEntry
 }
 
 /** What a veto line does to its map — drives the pick/ban color scheme. */
-export type VetoAction = 'ban' | 'pick' | 'decider' | null
+type VetoAction = 'ban' | 'pick' | 'decider' | null
 
 /** A veto line resolved against the map list. */
-export type VetoStep = {
+type VetoStep = {
   /** The raw admin line, kept as the accessible label and text fallback. */
   text: string
   /** Canonical map name, when one was recognized in the line. */
@@ -141,6 +147,10 @@ export type VetoStep = {
   label: string | null
   /** Ban / pick / decider, sniffed from the line so the UI can color it. */
   action: VetoAction
+  /** Who banned or picked, as written ("VP picks Pearl"); null when the line has no such shape. */
+  team: string | null
+  /** The "· NVG starts Defender" tail the in-site veto and the Discord import write. */
+  side: { team: string; side: 'Attacker' | 'Defender' } | null
 }
 
 /**
@@ -158,17 +168,12 @@ function detectVetoAction(text: string): VetoAction {
   return null
 }
 
-/**
- * Pull the map (and the surrounding action text) out of one veto line.
- *
- * Lines are free-form admin text like "Ban: Team A - Haven", so rather than
- * assume a shape we look for any known map name inside the line. The longest
- * match wins, so a line that happens to mention two names resolves to the
- * more specific one.
- */
+const VETO_TEAM_RE = /^(.+?)\s+(?:bans?|banned|picks?|picked)\b/i
+const VETO_SIDE_RE = /·\s*(.+?)\s+starts\s+(Attack(?:er)?|Defen(?:der|ce|se))\b/i
+
+/** Find the longest known map name in a free-form or normalized veto line. */
 export function parseVetoLine(line: string, lookup: MapLookup): VetoStep {
   const text = line.trim()
-
   let best: ValorantMapArt | null = null
   for (const art of lookup.values()) {
     const re = new RegExp(`\\b${escapeRegExp(art.displayName)}\\b`, 'i')
@@ -176,20 +181,55 @@ export function parseVetoLine(line: string, lookup: MapLookup): VetoStep {
     if (!best || art.displayName.length > best.displayName.length) best = art
   }
 
-  if (!best)
-    return { text, mapName: null, image: null, label: null, action: detectVetoAction(text) }
-
-  const label = text
-    .replace(new RegExp(`\\b${escapeRegExp(best.displayName)}\\b`, 'i'), '')
-    .replace(/\s{2,}/g, ' ')
-    .replace(/^[\s:_—–·-]+|[\s:_—–·-]+$/g, '')
-    .trim()
-
+  const label = best
+    ? text
+        .replace(new RegExp(`\\b${escapeRegExp(best.displayName)}\\b`, 'i'), '')
+        .replace(/\s{2,}/g, ' ')
+        .replace(/^[\s:_—–·-]+|[\s:_—–·-]+$/g, '')
+        .trim()
+    : null
+  const side = VETO_SIDE_RE.exec(text)
   return {
     text,
-    mapName: best.displayName,
-    image: best.listViewIcon,
+    mapName: best?.displayName ?? null,
+    image: best?.listViewIcon ?? null,
     label: label || null,
     action: detectVetoAction(text),
+    team: VETO_TEAM_RE.exec(side ? text.slice(0, side.index) : text)?.[1]?.trim() ?? null,
+    side: side
+      ? { team: side[1].trim(), side: /^att/i.test(side[2]) ? 'Attacker' : 'Defender' }
+      : null,
   }
+}
+
+export function resolveVetoActions(
+  actions: VetoActionRow[],
+  nameOf: (id: string) => string,
+  lookup: MapLookup
+): VetoStep[] {
+  const steps: VetoStep[] = []
+  for (const row of actions) {
+    if (row.kind === 'side') {
+      const step = steps.at(-1)
+      if (step && row.side) {
+        const team = nameOf(row.teamId)
+        step.side = { team, side: row.side }
+        step.text += ` · ${team} starts ${row.side}`
+      }
+      continue
+    }
+
+    const team = row.kind === 'decider' ? null : nameOf(row.teamId)
+    const verb = row.kind === 'ban' ? 'bans' : 'picks'
+    steps.push({
+      text: team ? `${team} ${verb} ${row.map}` : `${row.map} decider`,
+      mapName: row.map,
+      image: mapThumbFor(lookup, row.map),
+      action: row.kind,
+      team,
+      side: null,
+      label: null,
+    })
+  }
+  return steps
 }

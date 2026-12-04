@@ -60,6 +60,8 @@ export function createSupabaseMatchLifecycleRepository(): MatchLifecycleReposito
         .eq('id', matchId)
         .select(select)
         .single()
+      if (error?.code === 'RV001')
+        throw new MatchLifecycleError(409, 'Reset the site veto before entering a manual log.')
       if (error || !data) throw new MatchLifecycleError(500, 'Failed to update match')
       return data
     },
@@ -159,8 +161,8 @@ export async function updateMatchDetails(
   if (!input.teamAId || !input.teamBId)
     throw new MatchLifecycleError(400, 'Both teams are required')
   if (input.teamAId === input.teamBId) throw new MatchLifecycleError(400, 'Teams must be different')
-  if (![3, 5].includes(input.bestOf))
-    throw new MatchLifecycleError(400, 'bestOf must be one of 3 or 5')
+  if (![1, 3, 5].includes(input.bestOf))
+    throw new MatchLifecycleError(400, 'bestOf must be one of 1, 3 or 5')
   if (input.status && !['scheduled', 'live', 'completed', 'cancelled'].includes(input.status)) {
     throw new MatchLifecycleError(400, 'Invalid match status')
   }

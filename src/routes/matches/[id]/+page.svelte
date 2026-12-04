@@ -9,7 +9,8 @@
   import MatchSubPanel from '$lib/components/MatchSubPanel.svelte'
   import MatchReportPanel from '$lib/components/MatchReportPanel.svelte'
   import TeamSeed from '$lib/components/TeamSeed.svelte'
-  import { ChevronRight, RadioTower, Video, AlertTriangle } from 'lucide-svelte'
+  import VetoPanel from '$lib/components/VetoPanel.svelte'
+  import { ChevronRight, RadioTower, Video, AlertTriangle, Swords, Shield } from 'lucide-svelte'
   import { resolve } from '$app/paths'
   import { displayPlayerName } from '$lib/stats/ui'
   import { agentIconUrl } from '$lib/icons'
@@ -74,6 +75,16 @@
     if (Array.isArray(value))
       return (value[0] as { logo_url?: string } | undefined)?.logo_url ?? null
     return (value as { logo_url?: string }).logo_url ?? null
+  }
+
+  // Veto lines name teams as the Discord import wrote them (name or tag).
+  function vetoCrest(who: string | null) {
+    const key = who?.trim().toLowerCase()
+    if (!key) return null
+    const t = [match.team_a, match.team_b].find((x) =>
+      [x?.name, x?.tag].some((v) => v?.toLowerCase() === key)
+    )
+    return t ? teamLogo(t) : null
   }
 
   function teamId(value: unknown): string | null {
@@ -590,12 +601,33 @@
                   {#if step.image}
                     <img class="veto-img" src={step.image} alt="" loading="lazy" />
                   {/if}
+                  <span class="veto-n" aria-hidden="true">{index + 1}</span>
                   <span class="veto-caption">
                     <span class="veto-map">{step.mapName ?? step.text}</span>
-                    {#if step.label}
+                    {#if step.team || step.action === 'decider'}
+                      <span class="veto-action">
+                        {#if vetoCrest(step.team)}<img
+                            class="veto-crest"
+                            src={vetoCrest(step.team)}
+                            alt=""
+                          />{/if}
+                        {step.action === 'decider'
+                          ? 'Decider'
+                          : `${step.action ?? ''} · ${step.team}`}
+                      </span>
+                    {:else if step.label}
                       <span class="veto-action">{step.label}</span>
                     {:else if step.action}
                       <span class="veto-action">{step.action}</span>
+                    {/if}
+                    {#if step.side}
+                      <span class="veto-side">
+                        {#if step.side.side === 'Attacker'}<Swords
+                            size={11}
+                            aria-hidden="true"
+                          />{:else}<Shield size={11} aria-hidden="true" />{/if}
+                        {step.side.team} · {step.side.side === 'Attacker' ? 'Attack' : 'Defense'}
+                      </span>
                     {/if}
                   </span>
                 </li>
@@ -634,7 +666,25 @@
           </div>
         {/if}
       </header>
-
+      {#key match.id}
+        <VetoPanel
+          transport={{ url: `/api/matches/${match.id}/veto`, channel: `veto:${match.id}` }}
+          teams={[match.team_a, match.team_b]
+            .filter((team) => team != null)
+            .map((team) => ({
+              id: String(team.id),
+              name: teamName(team),
+              logo: teamLogo(team),
+              tag: team.tag ?? null,
+            }))}
+          initial={data.vetoState}
+          teamId={data.vetoTeamId}
+          captainTeamId={data.vetoCaptainTeamId}
+          rosters={data.vetoRosters}
+          {isAdmin}
+          art={data.vetoArt}
+        />
+      {/key}
       <!-- Captains of either team paste the veto and tracker links here once
            the match has been played. -->
       {#if data.report && match.team_a && match.team_b}
@@ -643,6 +693,7 @@
           teamA={{ id: String(match.team_a.id), name: teamName(match.team_a) }}
           teamB={{ id: String(match.team_b.id), name: teamName(match.team_b) }}
           hasStats={hasRealStats}
+          siteVeto={data.siteVeto}
           report={data.report}
         />
       {/if}

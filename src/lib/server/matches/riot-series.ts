@@ -34,7 +34,7 @@ import {
 import { backfillRiotAccountPuuids } from '$lib/server/imports/puuid-backfill'
 import { upsertRiotIdentities } from '$lib/server/players/riot-identities'
 import { refreshSeasonRanks } from '$lib/server/players/riot-ranks'
-import { importCompletedSeries } from '$lib/server/matches/import-lifecycle'
+import { importCompletedSeries, type ImportFormat } from '$lib/server/matches/import-lifecycle'
 import { resolveTargetSeasonId } from '$lib/server/seasons/resolve'
 import { loadRosterTimeline, matchRosterTime } from '$lib/server/matches/subs'
 
@@ -411,6 +411,7 @@ export async function prepareRiotSeries(opts: {
 
 export type CommitResult = {
   matchId: string | null
+  bestOf: number
   teamAScore: number | null
   teamBScore: number | null
 }
@@ -425,6 +426,7 @@ export async function commitRiotSeries(
   opts: {
     stage: string
     bestOf?: unknown
+    expectedFormat?: ImportFormat
     targetMatchId?: string | null
     /** Recorded as the importer on the batch and maps. */
     importerProfileId: string
@@ -451,6 +453,7 @@ export async function commitRiotSeries(
   }
 
   const response = await importCompletedSeries({
+    expectedFormat: opts.expectedFormat,
     payload: {
       displayName: opts.displayName ?? `Riot import ${first.matchId}`,
       bestOf: opts.bestOf,
@@ -491,6 +494,7 @@ export async function commitRiotSeries(
 
   return {
     matchId: typeof body.matchId === 'string' ? body.matchId : null,
+    bestOf: Number(body.bestOf),
     teamAScore: typeof body.teamAScore === 'number' ? body.teamAScore : null,
     teamBScore: typeof body.teamBScore === 'number' ? body.teamBScore : null,
   }

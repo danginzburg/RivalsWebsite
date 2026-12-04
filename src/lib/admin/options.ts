@@ -4,6 +4,7 @@ import { MATCH_STAGES } from '$lib/stats/sections'
 import type { AdminSelectOption } from './types'
 
 export const bestOfOptions: AdminSelectOption[] = [
+  { value: '1', label: 'BO1' },
   { value: '3', label: 'BO3' },
   { value: '5', label: 'BO5' },
 ]

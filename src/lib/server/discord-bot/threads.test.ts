@@ -215,8 +215,21 @@ describe('latestVeto with hand-typed vetoes', () => {
 })
 
 describe('planVeto', () => {
+  it('withdraws a pending import when a site run owns the veto, even when the lines match', () => {
+    expect(
+      planVeto({
+        current: OTHER,
+        lastImported: OTHER,
+        dismissed: null,
+        pending: VETO,
+        next: VETO,
+        siteOwned: true,
+      })
+    ).toBe('withdraw')
+  })
+
   const OTHER = ['SEN bans Pearl']
-  const base = { current: [], lastImported: null, pending: null, dismissed: null }
+  const base = { current: [], siteOwned: false, lastImported: null, pending: null, dismissed: null }
 
   it('saves the first veto straight away', () => {
     expect(planVeto({ ...base, next: VETO })).toBe('save')

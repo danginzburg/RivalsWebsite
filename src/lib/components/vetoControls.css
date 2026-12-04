@@ -1,0 +1,115 @@
+/* Buttons and small marks shared by the veto panel and its boards */
+.vp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-height: 2.75rem; /* 44px touch target */
+  padding: 0.4375rem 0.75rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--vp-line-strong);
+  background: var(--vp-raised);
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  font-family: inherit;
+  text-align: center;
+  overflow-wrap: anywhere; /* long team names in the admin Undo label wrap at 320px */
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    transform 100ms ease;
+}
+.vp-btn:hover:not(:disabled) {
+  background: var(--vp-line);
+}
+.vp-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+@media (prefers-reduced-motion: reduce) {
+  .vp-btn {
+    transition: none;
+  }
+}
+.vp-btn:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+.vp-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.vp-btn-primary {
+  border-color: var(--team, var(--accent-text));
+  background: color-mix(in srgb, var(--team, var(--accent-text)) 22%, transparent);
+}
+.vp-btn-danger {
+  border-color: var(--bad-text);
+  color: var(--bad-text);
+}
+.vp-btn-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--bad-text) 16%, transparent);
+}
+.vp-team-mark {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.vp-team-mark img {
+  flex: none;
+  inline-size: 1rem;
+  block-size: 1rem;
+  object-fit: contain;
+}
+.vp-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Shared by the panel and its subcomponents */
+.vp-meta {
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+.crest {
+  flex-shrink: 0;
+  object-fit: contain;
+}
+.vp-admin {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 1.25rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--vp-line);
+}
+.vp-admin-label {
+  margin-inline-end: auto;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+@container (max-width: 27rem) {
+  .vp-admin {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .vp-now-crest-reveal {
+    animation: vp-turn-crest-in 150ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  }
+}
+@keyframes vp-turn-crest-in {
+  from {
+    opacity: 0.4;
+    transform: scale(0.92);
+  }
+}

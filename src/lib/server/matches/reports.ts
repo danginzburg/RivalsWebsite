@@ -119,27 +119,6 @@ async function idsImportedElsewhere(ids: string[], matchId: string) {
   )
 }
 
-/** Save the veto log onto the match. Display-only, so it never waits for review. */
-export async function saveMatchVeto(matchId: string, vetoLines: string[]) {
-  const { data: current, error: loadError } = await supabaseAdmin
-    .from('matches')
-    .select('metadata')
-    .eq('id', matchId)
-    .maybeSingle()
-  if (loadError || !current) throw error(500, 'Failed to load the match for the veto')
-
-  const { error: updateError } = await supabaseAdmin
-    .from('matches')
-    .update({
-      metadata: {
-        ...((current.metadata as Record<string, unknown> | null) ?? {}),
-        map_vetoes: vetoLines,
-      },
-    })
-    .eq('id', matchId)
-  if (updateError) throw error(500, 'Failed to save the veto')
-}
-
 export function parseVetoText(value: unknown): string[] {
   if (typeof value !== 'string' || !value.trim()) return []
   return normalizeVetoLines(value.split(/\r?\n/))

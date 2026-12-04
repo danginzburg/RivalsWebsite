@@ -25,6 +25,7 @@
 
   const riotBestOfOptions = [
     { value: '', label: 'Auto' },
+    { value: '1', label: 'Bo1' },
     { value: '3', label: 'Bo3' },
     { value: '5', label: 'Bo5' },
   ]
@@ -36,11 +37,6 @@
     { value: 'kr', label: 'KR' },
     { value: 'br', label: 'BR' },
     { value: 'latam', label: 'LATAM' },
-  ]
-
-  const forfeitBestOfOptions = [
-    { value: '3', label: 'Bo3' },
-    { value: '5', label: 'Bo5' },
   ]
 
   import type { PageProps } from './$types'
@@ -162,10 +158,9 @@
     if (!match) return
     if (match.seasonId) importSeasonId = match.seasonId
     if (match.stage) stage = match.stage
-    if (match.bestOf === 3 || match.bestOf === 5) riotBestOf = String(match.bestOf)
     // The match names the teams, so the roster fallback never applies.
     riotNeedsManualTeams = false
-    riotPreview = null
+    riotResult = null
   }
 
   onMount(() => {
@@ -198,7 +193,19 @@
   let riotForfeitLoserRounds = $state(0)
   let riotForfeitLabel = $state('')
 
+  /**
+   * When the rosters can't identify the teams the server asks for them by hand:
+   * the admin picks the two teams from the import season, and the import reruns
+   * with those ids. Kept separate from a plain error so the picker can appear.
+   */
+  let riotNeedsManualTeams = $state(false)
+  let riotManualReason = $state<string | null>(null)
+  let riotManualUnmatched = $state<string[]>([])
+  let riotManualTeamAId = $state('')
+  let riotManualTeamBId = $state('')
+
   type RiotPreview = {
+    format: { matchId: string | null; bestOf: number }
     teamA: { id: string; name: string; rosterVotes: number }
     teamB: { id: string; name: string; rosterVotes: number }
     unmatchedPlayers: string[]
@@ -211,7 +218,29 @@
     }>
   }
 
-  let riotPreview = $state<RiotPreview | null>(null)
+  let riotResult = $state<{ preview: RiotPreview; requestKey: string; saved: boolean } | null>(null)
+  const riotRequestKey = $derived(
+    JSON.stringify([
+      riotInput,
+      riotRegion,
+      riotBestOf,
+      targetMatchId,
+      importSeasonId,
+      riotManualTeamAId,
+      riotManualTeamBId,
+      riotForfeitEnabled,
+      riotForfeitOrder,
+      riotForfeitWinnerTeamId,
+      riotForfeitWinnerRounds,
+      riotForfeitLoserRounds,
+      riotForfeitLabel,
+    ])
+  )
+  const riotPreview = $derived(
+    riotResult && (riotResult.saved ? !riotInput.trim() : riotResult.requestKey === riotRequestKey)
+      ? riotResult.preview
+      : null
+  )
 
   /**
    * The two teams the forfeit winner can be, from the best source on hand: the
@@ -248,17 +277,6 @@
       riotForfeitWinnerTeamId = ''
     }
   })
-
-  /**
-   * When the rosters can't identify the teams the server asks for them by hand:
-   * the admin picks the two teams from the import season, and the import reruns
-   * with those ids. Kept separate from a plain error so the picker can appear.
-   */
-  let riotNeedsManualTeams = $state(false)
-  let riotManualReason = $state<string | null>(null)
-  let riotManualUnmatched = $state<string[]>([])
-  let riotManualTeamAId = $state('')
-  let riotManualTeamBId = $state('')
 
   const manualTeamOptions = $derived([
     { value: '', label: 'Select team…' },
@@ -304,6 +322,8 @@
       : {}
 
     try {
+      const requestKey = riotRequestKey
+      const bestOf = targetMatch?.bestOf ?? (riotBestOf ? Number(riotBestOf) : undefined)
       const response = await fetch('/api/admin/matches/import-riot', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -311,7 +331,8 @@
           input: riotInput,
           region: riotRegion,
           dryRun,
-          ...(riotBestOf ? { bestOf: Number(riotBestOf) } : {}),
+          bestOf,
+          expectedFormat: !dryRun && !riotResult?.saved ? riotPreview?.format : undefined,
           ...(stage ? { stage } : {}),
           ...(importSeasonId ? { seasonId: importSeasonId } : {}),
           ...(targetMatchId ? { targetMatchId } : {}),
@@ -332,7 +353,7 @@
 
       // A clean run means the teams resolved — retire any manual prompt.
       riotNeedsManualTeams = false
-      riotPreview = payload.preview ?? null
+      riotResult = payload.preview ? { preview: payload.preview, requestKey, saved: !dryRun } : null
       submitMessage = dryRun
         ? 'Preview only — nothing has been saved yet.'
         : `Imported ${payload.preview?.maps?.length ?? 0} map(s) for ${payload.preview?.teamA?.name} vs ${payload.preview?.teamB?.name}.`
@@ -366,7 +387,7 @@
   let ffWinnerTeamId = $state('')
   let ffTeamAScore = $state(2)
   let ffTeamBScore = $state(0)
-  let ffBestOf = $state(3)
+  let ffBestOf = $state('')
 
   function normalizeKey(value: unknown) {
     return String(value ?? '')
@@ -655,7 +676,7 @@
             winnerTeamId: ffWinnerTeamId.trim(),
             teamAScore: ffTeamAScore,
             teamBScore: ffTeamBScore,
-            bestOf: ffBestOf,
+            bestOf: ffBestOf ? Number(ffBestOf) : undefined,
             ...(stage ? { stage } : {}),
             ...(importSeasonId ? { seasonId: importSeasonId } : {}),
           }),
@@ -696,7 +717,6 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           displayName,
-          bestOf: seriesMaps.length >= 4 ? 5 : 3,
           maps: seriesMaps,
           ...(stage ? { stage } : {}),
           ...(importSeasonId ? { seasonId: importSeasonId } : {}),
@@ -824,17 +844,24 @@
                 </div>
               </label>
 
-              <label class="block text-sm" style="color: var(--text);">
-                <span class="mb-1 block font-semibold">Best of</span>
-                <div class="w-28">
-                  <CustomSelect
-                    options={riotBestOfOptions}
-                    bind:value={riotBestOf}
-                    placeholder="Auto"
-                    disabled={isSubmitting}
-                  />
-                </div>
-              </label>
+              {#if targetMatch}
+                <p class="block text-sm" style="color: var(--text);">
+                  <span class="mb-1 block font-semibold">Series format</span>
+                  BO{targetMatch.bestOf}
+                </p>
+              {:else}
+                <label class="block text-sm" style="color: var(--text);">
+                  <span class="mb-1 block font-semibold">Best of</span>
+                  <div class="w-28">
+                    <CustomSelect
+                      options={riotBestOfOptions}
+                      bind:value={riotBestOf}
+                      placeholder="Auto"
+                      disabled={isSubmitting}
+                    />
+                  </div>
+                </label>
+              {/if}
 
               <button
                 type="button"
@@ -955,7 +982,8 @@
             {#if riotPreview}
               <div class="admin-subcard mt-3 rounded-md border p-3 text-sm">
                 <div class="font-semibold" style="color: var(--text);">
-                  {riotPreview.teamA.name} vs {riotPreview.teamB.name}
+                  {riotPreview.teamA.name} vs {riotPreview.teamB.name} · BO{riotPreview.format
+                    .bestOf}
                 </div>
                 <div class="mt-1 text-xs" style="color: rgba(255,255,255,0.7);">
                   Identified from {riotPreview.teamA.rosterVotes} and {riotPreview.teamB
@@ -1144,11 +1172,7 @@
                 style="color: rgba(255,255,255,0.7);">Best of</span
               >
               <div class="max-w-xs">
-                <CustomSelect
-                  options={forfeitBestOfOptions}
-                  value={String(ffBestOf)}
-                  onSelect={(v) => (ffBestOf = Number(v))}
-                />
+                <CustomSelect options={riotBestOfOptions} bind:value={ffBestOf} />
               </div>
             </label>
           </div>
