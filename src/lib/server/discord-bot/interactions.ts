@@ -2,7 +2,16 @@ import { supabaseAdmin } from '$lib/supabase/admin'
 import { TtlCache } from '$lib/server/cache'
 import { loadActiveSeasonTeams, siteOrigin } from '$lib/server/discord-events/sync'
 import { matchUrl, parseMatchTitle } from '$lib/server/discord-events/plan'
-import { CANCEL_MATCH, CREATE_MATCH, LINK_MATCH, POSTPONE, SET_TIME, STREAM } from './commands'
+import {
+  CANCEL_MATCH,
+  CREATE_MATCH,
+  LINK_MATCH,
+  MATCH_DMS,
+  POSTPONE,
+  SET_TIME,
+  STREAM,
+} from './commands'
+import { setMatchDmOptIn } from '$lib/server/discord/match-dms'
 import { cancelMatchProblem, matchCancelledMessage } from './cancel'
 import { editOriginalResponse } from '$lib/server/discord-events/api'
 import { inBackground } from '$lib/server/discord/announce'
@@ -880,5 +889,37 @@ export async function handleInteraction(
   if (command === STREAM.name && interaction.type === InteractionType.Command) {
     return runStream(interaction, requestOrigin)
   }
+  if (command === MATCH_DMS.name && interaction.type === InteractionType.Command) {
+    return runMatchDms(interaction)
+  }
   return reply('This command isn’t supported.', true)
+}
+
+/** `/match-dms on|off`: anyone, anywhere in the server; the reply is private. */
+async function runMatchDms(interaction: Interaction): Promise<InteractionResponse> {
+  const userId = interaction.member?.user?.id
+  if (!userId) return reply('Run `/match-dms` in the server, not in a DM.', true)
+  const on = optionValue(interaction, 'setting') === 'on'
+  try {
+    await setMatchDmOptIn(userId, on)
+  } catch (err) {
+    console.error(err)
+    return reply('Couldn’t save that. Try again in a minute.', true)
+  }
+  if (!on) {
+    return reply('Match-day DMs are off. You’ll still be pinged in your match threads.', true)
+  }
+  const linked = await profileForDiscordUser(userId)
+  return reply(
+    [
+      'Match-day DMs are on. On the morning of each of your matches, the bot will DM you the time and a link to the thread. Turn them off any time with `/match-dms off`.',
+      'Make sure **Allow direct messages from server members** is on for this server (Privacy Settings), or the DM can’t reach you.',
+      linked
+        ? null
+        : 'Your Discord account isn’t linked to a site profile yet, so the bot can’t tell which team you play for. Log in on the site with Discord to link it.',
+    ]
+      .filter(Boolean)
+      .join('\n\n'),
+    true
+  )
 }

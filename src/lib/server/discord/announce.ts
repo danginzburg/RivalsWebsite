@@ -1,4 +1,5 @@
 import { waitUntil } from '@vercel/functions'
+import { filterMatchDmOptIns } from './match-dms'
 import { supabaseAdmin } from '$lib/supabase/admin'
 import { getTeamLogoUrl } from '$lib/server/teams/logo'
 import { sectionLabel } from '$lib/stats/sections'
@@ -341,8 +342,8 @@ async function loadRosterDiscordIds(teamIds: Array<string | null>): Promise<stri
 
 /**
  * The morning-of reminder: posted in the match's thread with every rostered
- * player @mentioned, once per start time. DMs to each player are built but
- * switched off (REMINDER_DMS_ENABLED) until players can opt in.
+ * player @mentioned, once per start time, and DMed to the rostered players
+ * who opted in with `/match-dms on`.
  */
 export async function postMatchReminder(matchId: string) {
   const match = await loadAnnounceableMatch(matchId)
@@ -361,14 +362,9 @@ export async function postMatchReminder(matchId: string) {
       threadId,
     })
   }
-  if (REMINDER_DMS_ENABLED) await dmMatchReminder(reminderKey, reminder, players, threadId)
+  const dmRecipients = await filterMatchDmOptIns(players)
+  await dmMatchReminder(reminderKey, reminder, dmRecipients, threadId)
 }
-
-/**
- * Off for now: DMing every player felt too pushy to start. Before turning it
- * on, filter `players` to those who opted in (a profile setting).
- */
-const REMINDER_DMS_ENABLED = false
 
 async function dmMatchReminder(
   reminderKey: string,

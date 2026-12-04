@@ -144,4 +144,31 @@ export const POSTPONE = {
   ],
 } as const
 
-export const COMMANDS = [CREATE_MATCH, SET_TIME, POSTPONE, STREAM, CANCEL_MATCH, LINK_MATCH]
+export const MATCH_DMS = {
+  name: 'match-dms',
+  description: 'Get (or stop) a DM from the bot on the day of each of your matches',
+  type: 1,
+  contexts: [0],
+  options: [
+    {
+      type: STRING_OPTION,
+      name: 'setting',
+      description: 'On to get match-day DMs, off to stop them',
+      required: true,
+      choices: [
+        { name: 'on', value: 'on' },
+        { name: 'off', value: 'off' },
+      ],
+    },
+  ],
+} as const
+
+export const COMMANDS = [
+  CREATE_MATCH,
+  SET_TIME,
+  POSTPONE,
+  STREAM,
+  CANCEL_MATCH,
+  LINK_MATCH,
+  MATCH_DMS,
+]
