@@ -301,6 +301,24 @@ a.podium-cell:hover {
   color: rgba(255, 255, 255, 0.82);
 }
 
+/* Played this season, out of rotation now: the veto skips it. */
+.map-item-retired .map-thumb {
+  filter: grayscale(1);
+  opacity: 0.5;
+}
+
+.map-item-retired .map-name {
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.map-note {
+  display: block;
+  font-size: 0.625rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: rgba(255, 255, 255, 0.45);
+}
+
 /* Standings table */
 .table-scroll {
   overflow-x: auto;

@@ -46,6 +46,7 @@ import {
 import type { ShorthandContext } from './shorthand-veto'
 import { centralToUtc } from './central-time'
 import { resolveSeasonSchedule } from '$lib/seasons/schedule'
+import { resolveVetoPool } from '$lib/seasons/mapPool'
 
 /**
  * Match scheduling threads, run with the minute sync:
@@ -293,11 +294,9 @@ export async function loadShorthandContext(matchId: string): Promise<ShorthandCo
       .select('metadata')
       .eq('id', row.season_id)
       .maybeSingle()
-    const pool = (season?.metadata as Record<string, unknown> | null)?.map_pool
-    if (Array.isArray(pool)) {
-      const names = pool.filter((m): m is string => typeof m === 'string' && m.trim() !== '')
-      mapPool = names.length > 0 ? names : null
-    }
+    // The veto pool: rotated-out maps stay on the season but aren't vetoed.
+    const names = resolveVetoPool(season?.metadata as Record<string, unknown> | null)
+    mapPool = names.length > 0 ? names : null
   }
   return { teams, mapPool }
 }

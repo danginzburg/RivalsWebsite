@@ -18,6 +18,7 @@ import { loadBracketSeries, type BracketSeries } from '$lib/server/seasons/brack
 import { isUnreachableError } from '$lib/server/supabase/unreachable'
 import { getValorantMapLookup, resolveMapPool, type MapPoolEntry } from '$lib/server/valorant/maps'
 import { resolveSeasonProfile } from '$lib/seasons/profile'
+import { resolveMapPool as resolveSeasonMapPool, resolveRetiredMaps } from '$lib/seasons/mapPool'
 import { resolveSeasonMvp } from '$lib/seasons/mvp'
 import { pickStandingsBatch } from '$lib/server/leaderboard/batch'
 
@@ -392,18 +393,19 @@ export const load = async ({
       })
     : null
 
-  // Map pool: admin-curated map names on the season's metadata, resolved to
-  // valorant-api art. Only fetch the art list when a pool is actually set.
-  const rawMapPool = (season.metadata as Record<string, unknown> | null)?.map_pool
-  const mapPoolNames = Array.isArray(rawMapPool)
-    ? rawMapPool.filter(
-        (name): name is string => typeof name === 'string' && name.trim().length > 0
-      )
-    : []
-  let mapPool: MapPoolEntry[] = []
+  // Map pool: the season's maps resolved to valorant-api art, with maps that
+  // have rotated out (still part of the season, skipped by the veto) marked.
+  // Only fetch the art list when a pool is actually set.
+  const seasonMetadata = season.metadata as Record<string, unknown> | null
+  const mapPoolNames = resolveSeasonMapPool(seasonMetadata)
+  let mapPool: (MapPoolEntry & { retired: boolean })[] = []
   if (mapPoolNames.length > 0) {
     const mapLookup = await getValorantMapLookup()
-    mapPool = resolveMapPool(mapPoolNames, mapLookup)
+    const retired = new Set(resolveRetiredMaps(seasonMetadata))
+    mapPool = resolveMapPool(mapPoolNames, mapLookup).map((entry, i) => ({
+      ...entry,
+      retired: retired.has(mapPoolNames[i]),
+    }))
   }
 
   const winner = firstRel(season.winner as TeamRel | TeamRel[] | null)

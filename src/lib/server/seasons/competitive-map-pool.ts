@@ -1,11 +1,17 @@
 import { supabaseAdmin } from '$lib/supabase/admin'
 import { fetchCompetitiveMapRotation } from '$lib/server/riot/henrik'
-import { mergeRotationIntoPool, resolveMapPool, resolveMapPoolMode } from '$lib/seasons/mapPool'
+import {
+  applyRotation,
+  resolveMapPool,
+  resolveMapPoolMode,
+  resolveRetiredMaps,
+} from '$lib/seasons/mapPool'
 
 /**
  * Folds the live ranked rotation into every season whose map pool follows it.
- * Only maps are added — never removed — so the pool ends up as every map that
- * was in rotation at some point while the season ran.
+ * Maps are only added to the pool, so it ends up as every map that was in
+ * rotation at some point while the season ran. A map that has left the
+ * rotation is retired (the veto skips it) and restored if it comes back.
  *
  * A season stops collecting maps once its end date has passed, so a finished
  * season's pool isn't padded with maps added after it ended. Passing
@@ -38,12 +44,15 @@ export async function syncCompetitiveMapPools(
   for (const season of targets) {
     const metadata = (season.metadata as Record<string, unknown> | null) ?? {}
     const current = resolveMapPool(metadata)
-    const next = mergeRotationIntoPool(current, rotation)
-    if (next.length === current.length) continue
+    const next = applyRotation(current, rotation)
+    const unchanged =
+      next.pool.length === current.length &&
+      next.retired.join('|') === resolveRetiredMaps(metadata).join('|')
+    if (unchanged) continue
 
     const { error: updateError } = await supabaseAdmin
       .from('seasons')
-      .update({ metadata: { ...metadata, map_pool: next } })
+      .update({ metadata: { ...metadata, map_pool: next.pool, map_pool_retired: next.retired } })
       .eq('id', season.id)
     if (updateError) {
       console.error(`Map pool sync failed for season ${season.id}:`, updateError)

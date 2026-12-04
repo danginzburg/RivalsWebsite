@@ -53,7 +53,7 @@
   } from '$lib/admin/types'
   import { resolveSeasonProfile } from '$lib/seasons/profile'
   import { resolveSeasonSchedule } from '$lib/seasons/schedule'
-  import { resolveMapPoolMode } from '$lib/seasons/mapPool'
+  import { resolveMapPoolMode, resolveRetiredMaps } from '$lib/seasons/mapPool'
   import { seasonMvpName } from '$lib/seasons/mvp'
   import { readRememberedAdminSeason, rememberAdminSeason } from '$lib/admin/remembered-season'
   import { onMount, tick } from 'svelte'
@@ -754,6 +754,7 @@
             )
           : [],
         mapPoolMode: resolveMapPoolMode(season.metadata as Record<string, unknown> | null),
+        mapPoolRetired: resolveRetiredMaps(season.metadata as Record<string, unknown> | null),
         sections: profile.sections,
         links: profile.links,
         schedule: resolveSeasonSchedule(season.metadata as Record<string, unknown> | null),
@@ -1220,6 +1221,7 @@
           finalLeaderboardBatchId: state.finalLeaderboardBatchId || null,
           mapPool: state.mapPool ?? [],
           mapPoolMode: state.mapPoolMode,
+          mapPoolRetired: state.mapPoolRetired ?? [],
           profile: { sections: state.sections, links: state.links },
           schedule: state.schedule,
         },
@@ -1876,6 +1878,7 @@
         players={profileUsers}
         {leaderboardBatches}
         valorantMaps={data.valorantMaps ?? []}
+        rankedRotation={data.rankedRotation ?? null}
         {createSeasonCode}
         {createSeasonName}
         {createSeasonKind}

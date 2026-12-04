@@ -21,6 +21,25 @@
   const activeSeason = $derived(data.activeSeason ?? null)
   const seeds = $derived((data.seeds ?? {}) as Record<string, number>)
   const rankHistory = $derived(data.rankHistory ?? [])
+  const vetoStats = $derived(data.vetoStats)
+  const vetoMaps = $derived(vetoStats?.maps ?? [])
+  const hasVetoes = $derived((vetoStats?.vetoes ?? 0) > 0)
+
+  /** Results start folded to the newest few so the card stays short. */
+  const RESULTS_SHOWN = 5
+  let showAllResults = $state(false)
+  const shownResults = $derived(
+    showAllResults ? matchHistory : matchHistory.slice(0, RESULTS_SHOWN)
+  )
+
+  /** "Attacker 3 · Defender 1", the sides this team chose to start on. */
+  const sideNote = $derived.by(() => {
+    const sides = vetoStats?.sides
+    if (!sides || sides.Attacker + sides.Defender === 0) return null
+    return `Attack ${sides.Attacker} · Defense ${sides.Defender}`
+  })
+
+  const count = (n: number) => (n > 0 ? String(n) : '—')
 
   let formerBusy = $state<string | null>(null)
   let formerError = $state<string | null>(null)
@@ -351,6 +370,72 @@
               </div>
             </section>
           {/if}
+          <!-- Map veto: site vetoes plus every played map -->
+          {#if vetoMaps.length > 0}
+            <section class="col-section" aria-labelledby="veto-title">
+              <div class="sheet-head">
+                <h2 class="sheet-title" id="veto-title">Maps</h2>
+                <span class="sheet-note">
+                  {hasVetoes
+                    ? `${vetoStats.vetoes} site veto${vetoStats.vetoes === 1 ? '' : 'es'}`
+                    : 'No site vetoes yet'}
+                </span>
+              </div>
+              <div class="sheet-body">
+                <div class="veto-head" class:veto-wide={hasVetoes} aria-hidden="true">
+                  <span>Map</span>
+                  {#if hasVetoes}
+                    <span class="num" title="Picked by this team">Pick</span>
+                    <span class="num" title="Banned by this team">Ban</span>
+                    <span class="num" title="Banned by opponents">Opp ban</span>
+                  {/if}
+                  <span class="num" title="Maps won and lost">W–L</span>
+                </div>
+                <ul class="roster">
+                  {#each vetoMaps as m (m.map)}
+                    <li class="veto-row" class:veto-wide={hasVetoes}>
+                      <span class="veto-map">{m.map}</span>
+                      {#if hasVetoes}
+                        <span class="num" class:veto-pick={m.picks > 0} title="Picked by this team"
+                          >{count(m.picks)}</span
+                        >
+                        <span class="num" class:veto-ban={m.bans > 0} title="Banned by this team"
+                          >{count(m.bans)}</span
+                        >
+                        <span class="num veto-dim" title="Banned by opponents"
+                          >{count(m.oppBans)}</span
+                        >
+                      {/if}
+                      <span
+                        class="num"
+                        class:stat-pos={m.wins > m.losses}
+                        class:stat-neg={m.losses > m.wins}
+                        title="Maps won and lost"
+                      >
+                        {m.wins + m.losses > 0 ? `${m.wins}–${m.losses}` : '—'}
+                      </span>
+                    </li>
+                  {/each}
+                </ul>
+                {#if vetoStats.firstBan || sideNote}
+                  <dl class="veto-facts">
+                    {#if vetoStats.firstBan}
+                      <div>
+                        <dt>Usual first ban</dt>
+                        <dd>{vetoStats.firstBan.map} ({vetoStats.firstBan.count}×)</dd>
+                      </div>
+                    {/if}
+                    {#if sideNote}
+                      <div>
+                        <dt>Side choice</dt>
+                        <dd>{sideNote}</dd>
+                      </div>
+                    {/if}
+                  </dl>
+                {/if}
+              </div>
+            </section>
+          {/if}
         </div>
 
         <!-- Matches: fixtures first, then results -->
@@ -396,7 +481,7 @@
               <p class="empty">No completed matches yet.</p>
             {:else}
               <div class="match-rows">
-                {#each matchHistory as match (match.id)}
+                {#each shownResults as match (match.id)}
                   {@const opp = opponentFor(match, team.id)}
                   {@const score = scoreFor(match, team.id)}
                   {@const won = score.us > score.them}
@@ -433,6 +518,16 @@
                   </a>
                 {/each}
               </div>
+              {#if matchHistory.length > RESULTS_SHOWN}
+                <button
+                  type="button"
+                  class="results-toggle"
+                  aria-expanded={showAllResults}
+                  onclick={() => (showAllResults = !showAllResults)}
+                >
+                  {showAllResults ? 'Show fewer' : `Show all ${matchHistory.length} results`}
+                </button>
+              {/if}
             {/if}
           </div>
         </section>

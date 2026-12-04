@@ -6,6 +6,7 @@ import { requireAdmin } from '$lib/server/auth/profile'
 import { getTeamLogoUrl } from '$lib/server/teams/logo'
 import { getSeasonLogoUrl } from '$lib/server/seasons/logo'
 import { getValorantMapList } from '$lib/server/valorant/maps'
+import { fetchCompetitiveMapRotation } from '$lib/server/riot/henrik'
 import { getAdminPendingCounts } from '$lib/server/admin/pending-counts'
 import { listAdminUsers } from '$lib/server/admin/users'
 import { getStandingsRanksForSeasons } from '$lib/server/leaderboard/ranks'
@@ -376,6 +377,10 @@ export const load = async ({ locals }: { locals: App.Locals }) => {
     listViewIcon: map.listViewIcon,
   }))
 
+  // The live ranked rotation, so the pool editor can flag maps that are out of
+  // it. Null when the lookup is down: the editor then shows no flags.
+  const rankedRotation = await fetchCompetitiveMapRotation().catch(() => null)
+
   const leaderboardBatches = (leaderboardBatchRows ?? []).map((batch) => ({
     id: batch.id,
     label:
@@ -397,6 +402,7 @@ export const load = async ({ locals }: { locals: App.Locals }) => {
     })),
     leaderboardBatches,
     valorantMaps,
+    rankedRotation,
     approvedTeams: withLogoUrl(approvedTeams || []),
     seasonTeams: seasonTeams ?? [],
     pickemStandings,

@@ -146,6 +146,12 @@ it('does not open the veto on read: it waits for the ready check', async () => {
   expect(from).not.toHaveBeenCalled()
 })
 
+it('leaves rotated-out season maps out of the veto pool', () => {
+  const season = { metadata: { map_pool: [...POOL, 'Breeze'], map_pool_retired: ['Breeze'] } }
+  const { veto } = loadVeto(readyMatch({ season }))
+  expect(veto?.pool).toEqual(POOL)
+})
+
 const resetMatch = () =>
   readyMatch({
     veto_run: {
