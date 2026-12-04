@@ -152,12 +152,12 @@ describe('messages', () => {
       bestOf: 3,
       matchId: ID,
       matchUrl: 'https://x/matches/1',
-      vetoUrl: 'https://x/matches/1/veto',
+      vetoUrl: 'https://x/matches/1#veto',
       unix: null,
       creatorId: '42',
       needsReview: true,
     })
-    expect(msg.content).toContain('https://x/matches/1/veto')
+    expect(msg.content).toContain('https://x/matches/1#veto')
     expect(msg.content).toContain('/set-time')
     expect(JSON.stringify(msg.components)).toContain(matchReviewButtonId('approve', ID))
     expect(msg.allowed_mentions.parse).toEqual([])

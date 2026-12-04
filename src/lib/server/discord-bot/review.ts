@@ -93,12 +93,12 @@ const STAFF_NOTE = '-# Staff (Manage Threads, Manage Events or Administrator) ca
 // Links
 
 /**
- * The match's veto page, posted when the match is created. The internal veto
- * system is being built on another branch; point this at its page once it
- * lands. Until then a veto log pasted in the thread still reaches the match.
+ * The match's veto, posted when the match is created. The veto board lives on
+ * the match page itself (VetoPanel, anchored at #veto); there is no separate
+ * veto page.
  */
 export function vetoUrl(origin: string, matchId: string): string {
-  return `${origin}/matches/${matchId}/veto`
+  return `${origin}/matches/${matchId}#veto`
 }
 
 export type StreamLink = { platform: 'twitch' | 'youtube' | 'kick'; url: string }

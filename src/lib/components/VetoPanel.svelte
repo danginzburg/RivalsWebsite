@@ -289,6 +289,7 @@
 
 {#if snap && v && hasMatchup}
   <section
+    id={demo ? undefined : 'veto'}
     class="sheet-section vp vp-scout"
     aria-labelledby={demo ? undefined : 'vp-title'}
     aria-label={demo ? 'Map veto' : undefined}
