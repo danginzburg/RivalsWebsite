@@ -12,7 +12,6 @@ import { loadVeto, loadVetoMatch, loadVetoRosters, vetoActorFor } from '$lib/ser
 import { importedVetoLines } from '$lib/matches/veto'
 import {
   getValorantMapLookup,
-  mapSplashFor,
   mapThumbFor,
   parseVetoLine,
   resolveVetoActions,
@@ -416,7 +415,7 @@ export const load = async ({ params, locals }: { params: { id: string }; locals:
 
   const vetoState = vetoRead && { revision: vetoRead.revision, veto: vetoRead.veto }
   const vetoArt = Object.fromEntries(
-    (vetoState?.veto?.pool ?? []).map((map) => [map, mapSplashFor(mapLookup, map)])
+    (vetoState?.veto?.pool ?? []).map((map) => [map, mapThumbFor(mapLookup, map)])
   )
   const teamNames = [match.team_a, match.team_b].flat()
   const mapVetoes = vetoRead?.completed

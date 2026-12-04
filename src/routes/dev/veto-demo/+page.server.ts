@@ -4,6 +4,7 @@ import type { PageServerLoad } from './$types'
 import { getTeamLogoUrl } from '$lib/server/teams/logo'
 import { supabaseAdmin } from '$lib/supabase/admin'
 import { getDemoVeto } from '$lib/server/matches/demo-veto'
+import { getValorantMapLookup, mapMinimapFor, mapThumbFor } from '$lib/server/valorant/maps'
 
 export const load: PageServerLoad = async ({ url }) => {
   if (!dev) error(404)
@@ -22,7 +23,7 @@ export const load: PageServerLoad = async ({ url }) => {
     .order('name')
     .order('id')
   if (!random) query = query.limit(2)
-  const leagueTeams = await query
+  const [leagueTeams, lookup] = await Promise.all([query, getValorantMapLookup()])
   const rows = leagueTeams.data ?? []
   if (random) {
     for (let i = rows.length - 1; i > 0; i--) {
@@ -32,15 +33,20 @@ export const load: PageServerLoad = async ({ url }) => {
     rows.length = Math.min(rows.length, 2)
   }
   const initial = getDemoVeto()
-  const mapImages = (suffix: string) =>
+  // Map art comes from valorant-api.com (cached), the same source as the match page.
+  // Scenes reuse the ~65KB list art: the full splash is ~2.3MB per map.
+  const mapImages = (pick: (map: string) => string | null) =>
     Object.fromEntries(
-      initial.veto.pool.map((map) => [map, `/images/veto-demo/${map.toLowerCase()}-${suffix}.webp`])
-    )
+      initial.veto.pool.flatMap((map) => {
+        const url = pick(map)
+        return url ? [[map, url]] : []
+      })
+    ) as Record<string, string>
   return {
     initial,
-    art: mapImages('tile'),
-    scenes: mapImages('arena'),
-    plans: mapImages('plan'),
+    art: mapImages((map) => mapThumbFor(lookup, map)),
+    scenes: mapImages((map) => mapThumbFor(lookup, map)),
+    plans: mapImages((map) => mapMinimapFor(lookup, map)),
     leagueTeams: rows.map((team) => ({
       name: team.name,
       tag: team.tag,

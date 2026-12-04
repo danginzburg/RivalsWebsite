@@ -14,6 +14,8 @@ export type ValorantMapArt = {
   splash: string
   /** Light (~80KB) list thumbnail shown on the veto; falls back to splash. */
   listViewIcon: string
+  /** Top-down minimap (the api's `displayIcon`), for the veto demo's layout view. */
+  minimap: string | null
   /**
    * A standard 5v5 competitive (Search & Destroy) map. The api's list also
    * carries TDM maps, the practice range, and basic training; only the
@@ -54,6 +56,7 @@ async function fetchLookup(): Promise<MapLookup> {
         displayName?: string
         splash?: string
         listViewIcon?: string
+        displayIcon?: string | null
         tacticalDescription?: string | null
       }>
     }
@@ -63,6 +66,7 @@ async function fetchLookup(): Promise<MapLookup> {
         displayName: map.displayName,
         splash: map.splash,
         listViewIcon: map.listViewIcon ?? map.splash,
+        minimap: map.displayIcon ?? null,
         competitive: Boolean(map.tacticalDescription),
       })
     }
@@ -74,9 +78,9 @@ async function fetchLookup(): Promise<MapLookup> {
   return lookup
 }
 
-/** Full loading-screen art for a stored map name, for the tall veto cards. */
-export function mapSplashFor(lookup: MapLookup, name: string): string | null {
-  return lookup.get(normalize(name))?.splash ?? null
+/** Top-down minimap for a stored map name, or null when it isn't recognized. */
+export function mapMinimapFor(lookup: MapLookup, name: string): string | null {
+  return lookup.get(normalize(name))?.minimap ?? null
 }
 
 /**

@@ -28,10 +28,25 @@ describe('parseVetoLine', () => {
 
 it('resolves the played map from the action even when a team name contains a map name', () => {
   const lookup = new Map([
-    ['lotus', { displayName: 'Lotus', splash: '', listViewIcon: 'lotus.png', competitive: true }],
+    [
+      'lotus',
+      {
+        displayName: 'Lotus',
+        splash: '',
+        listViewIcon: 'lotus.png',
+        minimap: null,
+        competitive: true,
+      },
+    ],
     [
       'breeze',
-      { displayName: 'Breeze', splash: '', listViewIcon: 'breeze.png', competitive: true },
+      {
+        displayName: 'Breeze',
+        splash: '',
+        listViewIcon: 'breeze.png',
+        minimap: null,
+        competitive: true,
+      },
     ],
   ])
   const common = { map: 'Lotus', byAdmin: false, auto: false }
