@@ -14,7 +14,7 @@ export const load: PageServerLoad = async ({ url }) => {
   let query = supabaseAdmin
     .from('teams')
     .select('name, tag, logo_path, seasons!teams_season_id_fkey!inner(is_active)')
-  if (!named) query = query.eq('seasons.is_active', true)
+  if (!named || random) query = query.eq('seasons.is_active', true)
   else if (!random) query = query.in('name', named)
   query = query
     .eq('approval_status', 'approved')

@@ -346,7 +346,7 @@ export function reduceVeto(
         if ('error' in step) return fail(409, step.error)
         return ok(
           withActions(snap, [...run.actions, ...step.rows]),
-          actor.isAdmin
+          step.rows[0].byAdmin
             ? { actionType: 'match_veto_admin_step', details: { step: step.rows[0] } }
             : null
         )

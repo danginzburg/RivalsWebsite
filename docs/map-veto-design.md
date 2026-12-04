@@ -75,7 +75,7 @@ A database trigger broadcasts an empty invalidation signal for approved matches 
 - **Admin powers (Q11 → A):** an admin can act as either team on the same panel, **Undo last step**, and **Reset veto**, which clears the actions and the coin flip, and re-flips when the veto reopens. Every admin action calls `logAdminAction` with the acting profile.
 - **Notifications (Q12 → A):** the bot posts in the match's Discord thread (`src/lib/server/discord-bot/threads.ts`) when the veto opens, with the coin-flip result and a link, and again when it completes, with the final veto. There are no per-turn pings.
 - **Captain report (Q14 → A):** `MatchReportPanel` hides its free-text veto box when the match has a completed site veto, and shows it otherwise.
-- **Match changes:** a reschedule or a change to the format, either team, or the season clears the run and requires a fresh ready check and coin flip.
+- **Match changes:** a change to the format, either team, or the season clears the run and requires a fresh ready check and coin flip. A reschedule keeps the veto; clearing the time pauses it until a new one is set.
 
 ## Verified facts
 

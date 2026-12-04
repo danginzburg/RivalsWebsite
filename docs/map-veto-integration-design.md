@@ -1,6 +1,6 @@
 # Map veto integration — design
 
-Once a match is scheduled, the live veto on its match page unlocks. Each team's captain, or an active roster member named as stand-in for that match, readies up. When both teams are ready, the server flips a coin. The winner chooses which team takes the first manual turn, then the veto starts. Admins can ready a team or force the flip. Everyone, including spectators, can watch the board live. Rescheduling clears the ready check, coin flip and veto run. Editing the season pool clears any ready check or coin flip that has yet to start a run. A run already in progress keeps the pool it started with. This builds on `docs/map-veto-design.md`, which covers the VCT sequence, side picks and the stored run.
+Once a match is scheduled, the live veto on its match page unlocks. Each team's captain, or an active roster member named as stand-in for that match, readies up. When both teams are ready, the server flips a coin. The winner chooses which team takes the first manual turn, then the veto starts. Admins can ready a team or force the flip. Everyone, including spectators, can watch the board live. Rescheduling keeps the ready check, coin flip and veto run; clearing the time pauses the veto until a new one is set. Editing the season pool clears any ready check or coin flip that has yet to start a run. A run already in progress keeps the pool it started with. This builds on `docs/map-veto-design.md`, which covers the VCT sequence, side picks and the stored run.
 
 ## Terms
 
@@ -33,11 +33,11 @@ A captain or an admin can name a rostered player as the team's stand-in for one 
 - _Rejected A (rely on admins acting for the team):_ admins would become the bottleneck for every veto where a captain is subbed out.
 - _Rejected C (permanent co-captain role):_ broader than what was asked for.
 
-### 3. Rescheduling resets the veto (Q8 → B)
+### 3. Rescheduling keeps the veto (Q8 → A, revised 2026-12-04)
 
-Any change to `scheduled_at` clears the ready check, coin flip and veto run. The next veto requires a fresh ready check and flip. Stand-in assignments are kept.
+A change to `scheduled_at` keeps the ready check, coin flip, veto run and stand-ins. Clearing the time pauses the veto ("The veto resumes once the match is scheduled") until a new one is set. A change of format, either team or the season still clears the run.
 
-- _Rejected A (keep progress, pause and resume):_ the user chose a clean redo whenever the match is rescheduled.
+- _Rejected B (clean redo on every reschedule):_ originally chosen, then reversed: moving a match by a few minutes threw away a finished veto with no record of it.
 
 ## Routine choices
 
@@ -55,7 +55,6 @@ Any change to `scheduled_at` clears the ready check, coin flip and veto run. The
 
 ## Risks
 
-- Resetting the veto on reschedule throws away completed bans and picks. An admin who moves a match by a few minutes forces a full redo.
 - The ready state needs to be stored somewhere before the run exists. Either `veto_run` gains a pre-flip state, or a new field is added. This affects the `veto_revision` locking and the Realtime payload.
 - A stand-in field adds a permission path, so it needs tests for: a stand-in from the wrong team, a stand-in after the match has ended, and the stand-in being cleared.
 
@@ -67,5 +66,5 @@ None.
 
 - The ready check and stand-ins are stored in `matches.veto_prep` (`supabase/migrations/20261201_001_match_veto_ready_check.sql`).
 - A season pool edit bumps the revision of affected open matches in the same database transaction. Reads fetch that revision and season pool together.
-- A database trigger clears the veto on reschedule (`update_match_veto_revision`), so every code path that edits `scheduled_at` is covered.
+- A database trigger (`update_match_veto_revision`) clears the veto when the format, a team or the season changes, so every code path that edits those is covered. A reschedule only bumps the revision (`supabase/migrations/20261203_001_version_match_veto_pool.sql`).
 - The stand-in is picked on the veto panel, by the team's captain or an admin.

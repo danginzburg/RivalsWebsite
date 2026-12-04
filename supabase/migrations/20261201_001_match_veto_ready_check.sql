@@ -3,16 +3,17 @@
 alter table public.matches
   add column if not exists veto_prep jsonb not null default '{}'::jsonb;
 
--- Rescheduling now resets the veto too: the run and the ready check are cleared,
--- so the next veto needs a fresh ready check and coin flip. Stand-ins are kept.
+-- A change of format, teams or season resets the veto: the run and the ready
+-- check are cleared, so the next veto needs a fresh ready check and coin flip.
+-- Stand-ins are kept. Rescheduling keeps the veto.
 create or replace function public.update_match_veto_revision()
 returns trigger
 language plpgsql
 set search_path = ''
 as $$
 begin
-  if row(new.team_a_id, new.team_b_id, new.best_of, new.season_id, new.scheduled_at)
-       is distinct from row(old.team_a_id, old.team_b_id, old.best_of, old.season_id, old.scheduled_at) then
+  if row(new.team_a_id, new.team_b_id, new.best_of, new.season_id)
+       is distinct from row(old.team_a_id, old.team_b_id, old.best_of, old.season_id) then
     new.veto_run := null;
     new.veto_prep := new.veto_prep - 'ready' - 'coinWinnerId';
   end if;

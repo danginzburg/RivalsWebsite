@@ -210,6 +210,17 @@ describe('reduceVeto run commands and stand-ins', () => {
     })
   })
 
+  it('does not audit an admin acting on their own team turn', () => {
+    const captainAdmin = { teamId: 'a', captainTeamId: 'a', isAdmin: true }
+    const result = reduceVeto(
+      snap(),
+      { op: 'act', revision: 0, runId: 'run', choice: { map: 'Haven' } },
+      captainAdmin,
+      teams
+    )
+    expect(result).toMatchObject({ audit: null })
+  })
+
   it('undoes the last manual action and its automatic decider together', () => {
     const manual: VetoActionRow = {
       order: 0,
