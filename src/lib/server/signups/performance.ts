@@ -33,6 +33,11 @@ const CACHE_MS = 10 * 60_000
 
 let cache: { at: number; model: Promise<PerformanceModel> } | null = null
 
+/** Drop the cached model, after past stat rows are linked to a different player. */
+export function clearPerformanceCache(): void {
+  cache = null
+}
+
 /** The model, built once and reused until the cache runs out. */
 function loadPerformanceModel(): Promise<PerformanceModel> {
   if (cache && Date.now() - cache.at < CACHE_MS) return cache.model

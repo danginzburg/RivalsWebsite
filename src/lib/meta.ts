@@ -8,7 +8,7 @@
 export const SITE_NAME = 'Rivals'
 
 export const DEFAULT_DESCRIPTION =
-  'Community Valorant league: matches, standings, player stats, pick’ems and the Hall of Fame.'
+  'Community Valorant league: matches, standings, player stats, pick’ems and the hall of fame.'
 
 /** The league plays on Central time; previews show times there. */
 export const LEAGUE_TIME_ZONE = 'America/Chicago'
