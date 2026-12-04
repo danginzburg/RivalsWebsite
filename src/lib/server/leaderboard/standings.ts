@@ -126,11 +126,94 @@ async function loadCurrentBatch(activeSeasonId: string | null): Promise<BatchRow
   return pickStandingsBatch((batches ?? []) as BatchRow[])
 }
 
-/** The current standings, shared across visitors for a short while. */
+/** Team id -> rank, as announced in the last weekly standings post. */
+export type AnnouncedRanks = Record<string, number>
+
+/**
+ * Keep the table in the order of the last weekly standings announcement while
+ * the stats stay live: a result reshuffles the page only once Discord has
+ * announced it. Within each group, teams the announcement ranked come first in
+ * its order, then teams ranked since (by their live rank), then unranked ones
+ * alphabetically. Ranks are renumbered to match the order shown.
+ *
+ * Without an announcement for the season (none sent yet, or Discord not set
+ * up), the live order stands.
+ */
+export function applyAnnouncedOrder(
+  rows: StandingsRow[],
+  groups: string[],
+  announced: AnnouncedRanks | null
+): StandingsRow[] {
+  if (!announced) return rows
+  const key = (row: StandingsRow): [number, number, number] => {
+    const live = row.stats?.rank
+    if (live == null) return [2, 0, 0]
+    const frozen = announced[row.id]
+    return typeof frozen === 'number' ? [0, frozen, live] : [1, live, 0]
+  }
+  const sorted = rows
+    .map((row) => ({ ...row, stats: row.stats ? { ...row.stats } : null }))
+    .sort((a, b) => {
+      const ag = groupOrder(a.group, groups)
+      const bg = groupOrder(b.group, groups)
+      if (ag !== bg) return ag - bg
+      const ak = key(a)
+      const bk = key(b)
+      for (let i = 0; i < 3; i++) if (ak[i] !== bk[i]) return ak[i] - bk[i]
+      return a.name.localeCompare(b.name)
+    })
+  const next = new Map<string | null, number>()
+  for (const row of sorted) {
+    if (row.stats?.rank == null) continue
+    const group = groups.length > 0 ? row.group : null
+    const rank = (next.get(group) ?? 0) + 1
+    next.set(group, rank)
+    row.stats.rank = rank
+  }
+  return sorted
+}
+
+/** The season's last announced order, or null when none has been posted. */
+async function loadAnnouncedRanks(seasonId: string): Promise<AnnouncedRanks | null> {
+  const { data, error } = await supabaseAdmin
+    .from('leaderboard_announced_order')
+    .select('ranks')
+    .eq('season_id', seasonId)
+    .maybeSingle()
+  if (error) {
+    console.error('Failed to load the announced leaderboard order:', error)
+    return null
+  }
+  return (data?.ranks as AnnouncedRanks | null) ?? null
+}
+
+/** Record the order just announced in Discord; the page follows it from now on. */
+export async function saveAnnouncedOrder(seasonId: string, rows: StandingsRow[]) {
+  const ranks: AnnouncedRanks = {}
+  for (const row of rows) if (row.stats?.rank != null) ranks[row.id] = row.stats.rank
+  const { error } = await supabaseAdmin
+    .from('leaderboard_announced_order')
+    .upsert(
+      { season_id: seasonId, ranks, announced_at: new Date().toISOString() },
+      { onConflict: 'season_id' }
+    )
+  if (error) console.error('Failed to save the announced leaderboard order:', error)
+  publicDataCache.delete('leaderboard:standings')
+}
+
+/**
+ * The current standings as the public pages show them — live stats in the
+ * order of the last weekly announcement — shared across visitors for a while.
+ */
 export function loadCurrentStandings() {
-  return publicDataCache.wrap('leaderboard:standings', () => loadStandings()) as ReturnType<
-    typeof loadStandings
-  >
+  return publicDataCache.wrap('leaderboard:standings', async () => {
+    const standings = await loadStandings()
+    if (!standings.season?.id) return standings
+    const announced = await loadAnnouncedRanks(standings.season.id)
+    // `groups` is only the groups with teams; ordering needs the season's list,
+    // which matches it for every team that has a group.
+    return { ...standings, rows: applyAnnouncedOrder(standings.rows, standings.groups, announced) }
+  }) as ReturnType<typeof loadStandings>
 }
 
 /**
