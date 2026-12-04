@@ -1,20 +1,24 @@
 /**
- * Highest average signup score a five-player roster may have. Fixed in code:
- * change it here, not in the database.
+ * Allowed range for the combined signup score of a team's starting five. Fixed
+ * in code: change it here, not in the database. Subs do not count.
  *
  * Signup scores run Iron 1 = 1 … Radiant = 25 plus up to ±3 performance bonus
- * (see `$lib/signups/formula`). Season 5's pool averages about 18.75, so 19 is
- * just above an average roster.
+ * (see `$lib/signups/formula`). Season 5 has 16 teams and 104 approved players
+ * averaging about 19.06. The 80 strongest would make starting fives of about
+ * 104, so the 100 ceiling makes every team start some lower-rated players. The
+ * floor keeps any team from being left hopeless. The players who don't start
+ * form a sub pool.
  */
-export const TEAM_MAX_AVERAGE = 19
+export const TEAM_MIN_TOTAL = 95
+export const TEAM_MAX_TOTAL = 100
 
 /**
- * Highest combined score of the Immortal-peak players on one roster (see
- * `isImmortalPeak`). At 65 three Immortal peaks fit only when all three are
- * Immortal 1-level; an Immortal 3 can share a roster with one other Immortal
- * peak at most.
+ * Highest combined score of the Immortal-peak starters (see `isImmortalPeak`).
+ * One or two never reach it; it decides who can start three. At 67.5 a triple
+ * is possible but costly: an Immortal 3 fits only alongside the two lowest
+ * Immortal peaks, and the rest of the five must then fit under the 100 total.
  */
-export const TEAM_MAX_IMMORTAL_TOTAL = 65
+export const TEAM_MAX_IMMORTAL_TOTAL = 67.5
 
 /** Peaked Immortal or Radiant since V26 Act 1: the players the Immortal cap counts. */
 export function isImmortalPeak(peakRank: string | null | undefined): boolean {
