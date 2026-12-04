@@ -407,13 +407,16 @@
 {#snippet mapStrip()}
   <div class="map-strip">
     {#each mapPool as map (map.name)}
-      <div class="map-item">
+      <div class="map-item" class:map-item-retired={map.retired}>
         {#if map.image}
           <img src={map.image} alt="" class="map-thumb" loading="lazy" />
         {:else}
           <div class="map-thumb map-thumb-blank"></div>
         {/if}
         <span class="map-name">{map.name}</span>
+        {#if map.retired}
+          <span class="map-note">Rotated out</span>
+        {/if}
       </div>
     {/each}
   </div>

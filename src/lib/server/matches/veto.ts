@@ -1,7 +1,7 @@
 import { error } from '@sveltejs/kit'
 
 import { supabaseAdmin } from '$lib/supabase/admin'
-import { resolveMapPool } from '$lib/seasons/mapPool'
+import { resolveVetoPool } from '$lib/seasons/mapPool'
 import { captainTeamForMatch } from '$lib/server/matches/reports'
 import { loadMatchVetoMetadata, writeMatchVetoMetadata } from '$lib/server/matches/veto-metadata'
 import {
@@ -63,13 +63,13 @@ function currentSnapshot(match: VetoMatch): VetoSnapshot | null {
     const notice = match.scheduled_at ? null : 'The veto resumes once the match is scheduled.'
     return { bestOf: run.bestOf, pool: run.pool, notice, prep, run }
   }
-  const pool = resolveMapPool(match.season?.metadata)
+  const pool = resolveVetoPool(match.season?.metadata)
   const bestOf = match.best_of
   const turns = vetoTurns(bestOf, pool.length)
   const notice = !match.scheduled_at
     ? 'The veto opens once the match is scheduled.'
     : pool.length === 0
-      ? "The season has no map pool yet. An admin sets it in the season's settings."
+      ? "The season has no maps in rotation yet. An admin sets the pool in the season's settings."
       : 'error' in turns
         ? `${turns.error}. An admin needs to change the format or the season's map pool.`
         : null

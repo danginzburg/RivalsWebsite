@@ -9,7 +9,7 @@ import { syncSeasonAccoladesSafely } from '$lib/server/accolades/season-sync'
 import { invalidateFinalPlacements } from '$lib/server/seasons/finalPlacementsCache'
 import { fetchCompetitiveMapRotation, RiotLookupError } from '$lib/server/riot/henrik'
 import {
-  mergeRotationIntoPool,
+  applyRotation,
   normalizeMapPoolMode,
   resolveMapPool,
   resolveMapPoolMode,
@@ -185,6 +185,7 @@ export const PATCH: RequestHandler = async ({ locals, request }) => {
   if (
     body.mapPool !== undefined ||
     body.mapPoolMode !== undefined ||
+    body.mapPoolRetired !== undefined ||
     body.profile !== undefined ||
     body.schedule !== undefined ||
     body.mvpName !== undefined
@@ -209,10 +210,12 @@ export const PATCH: RequestHandler = async ({ locals, request }) => {
       // The rotation owns a competitive pool; the client's list is ignored.
       // Switching over starts from the current rotation rather than inheriting
       // hand-picked maps that would then never leave. After that, maps only
-      // accumulate (the daily sync adds new ones, nothing is removed).
+      // accumulate (the daily sync adds new ones, nothing is removed), and
+      // maps that leave the rotation are retired from the veto.
       if (previousMode !== 'competitive') {
         try {
           merged.map_pool = await fetchCompetitiveMapRotation()
+          merged.map_pool_retired = []
         } catch (err) {
           const message = err instanceof RiotLookupError ? err.message : 'Lookup failed.'
           throw error(502, `Could not load the competitive map rotation. ${message}`)
@@ -221,10 +224,24 @@ export const PATCH: RequestHandler = async ({ locals, request }) => {
         // Saving also picks up anything new in the rotation; if the lookup is
         // down the pool is left as is and the daily sync catches up.
         const rotation = await fetchCompetitiveMapRotation().catch(() => [] as string[])
-        merged.map_pool = mergeRotationIntoPool(resolveMapPool(existing), rotation)
+        if (rotation.length > 0) {
+          const next = applyRotation(resolveMapPool(existing), rotation)
+          merged.map_pool = next.pool
+          merged.map_pool_retired = next.retired
+        }
       }
-    } else if (body.mapPool !== undefined) {
-      merged.map_pool = sanitizeMapPool(body.mapPool)
+    } else {
+      // A custom pool's retired maps are the admin's call. They must be in the
+      // pool; resolveRetiredMaps drops strays on read too.
+      if (body.mapPool !== undefined) merged.map_pool = sanitizeMapPool(body.mapPool)
+      if (body.mapPoolRetired !== undefined || body.mapPool !== undefined) {
+        const pool = new Set(sanitizeMapPool(merged.map_pool).map((name) => name.toLowerCase()))
+        const retired =
+          body.mapPoolRetired !== undefined ? body.mapPoolRetired : existing.map_pool_retired
+        merged.map_pool_retired = sanitizeMapPool(retired).filter((name) =>
+          pool.has(name.toLowerCase())
+        )
+      }
     }
 
     if (body.profile !== undefined) {

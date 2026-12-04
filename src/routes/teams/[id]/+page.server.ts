@@ -8,6 +8,7 @@ import { getTeamLogoUrl } from '$lib/server/teams/logo'
 import { getSeasonSeeds } from '$lib/server/seasons/seeds'
 import { isShortStint } from '$lib/server/matches/subs'
 import { riotNamesByProfile } from '$lib/server/players/directory'
+import { teamVetoStats, type VetoStatsMap, type VetoStatsMatch } from '$lib/matches/vetoStats'
 import {
   aggregateRoster,
   resolveSeasonStatBatchIds,
@@ -63,6 +64,8 @@ export const load = async ({ params, locals }: { params: { id: string }; locals:
     { data: leaderboardBatches },
     { data: activeSeason },
     teamSeeds,
+    { data: teamMatches },
+    { data: vetoRuns },
   ] = await Promise.all([
     supabaseAdmin
       .from('team_memberships')
@@ -125,6 +128,22 @@ export const load = async ({ params, locals }: { params: { id: string }; locals:
     supabaseAdmin.from('seasons').select('id, name, code').eq('is_active', true).maybeSingle(),
     // Seed comes from the bracket of the season this team belongs to.
     getSeasonSeeds(teamSeasonIdRaw),
+    // For the Maps card: every completed match, unpaged, for map records…
+    supabaseAdmin
+      .from('matches')
+      .select('id, team_a_id')
+      .eq('status', 'completed')
+      .eq('approval_status', 'approved')
+      .or(`team_a_id.eq.${teamId},team_b_id.eq.${teamId}`),
+    // …and every site veto. Kept apart so a database without the veto
+    // columns still shows the records.
+    supabaseAdmin
+      .from('matches')
+      .select('team_a_id, team_b_id, veto_run')
+      .eq('approval_status', 'approved')
+      .neq('status', 'cancelled')
+      .not('veto_run', 'is', null)
+      .or(`team_a_id.eq.${teamId},team_b_id.eq.${teamId}`),
   ])
 
   if (membershipError) throw error(500, 'Failed to load team roster')
@@ -157,30 +176,60 @@ export const load = async ({ params, locals }: { params: { id: string }; locals:
       ? teamSeasonIdRaw
       : null
 
-  const [{ data: profileRows }, { data: leaderboardEntry }, { data: statsSeason }, rankHistory] =
-    await Promise.all([
-      profileIds.length > 0
-        ? supabaseAdmin.from('profiles').select('id, display_name, email').in('id', profileIds)
-        : Promise.resolve({ data: [] as ProfileRow[] }),
-      leaderboardBatch
-        ? supabaseAdmin
-            .from('leaderboard_entries')
-            .select('rank, points, matches_played, wins, losses, map_wins, map_losses, round_diff')
-            .eq('import_batch_id', leaderboardBatch.id)
-            .eq('team_id', teamId)
-            .maybeSingle()
-        : Promise.resolve({ data: null }),
-      statsSeasonId
-        ? supabaseAdmin
-            .from('seasons')
-            .select('id, name, code, metadata')
-            .eq('id', statsSeasonId)
-            .maybeSingle()
-        : Promise.resolve({ data: null }),
-      rankHistorySeasonId
-        ? loadTeamRankHistory(rankHistorySeasonId, teamId).catch(() => [])
-        : Promise.resolve([]),
+  const completedTeamA = new Map(
+    ((teamMatches ?? []) as Array<{ id: string; team_a_id: string }>).map((m) => [
+      m.id,
+      m.team_a_id,
     ])
+  )
+
+  const [
+    { data: profileRows },
+    { data: leaderboardEntry },
+    { data: statsSeason },
+    rankHistory,
+    { data: playedMapRows },
+  ] = await Promise.all([
+    profileIds.length > 0
+      ? supabaseAdmin.from('profiles').select('id, display_name, email').in('id', profileIds)
+      : Promise.resolve({ data: [] as ProfileRow[] }),
+    leaderboardBatch
+      ? supabaseAdmin
+          .from('leaderboard_entries')
+          .select('rank, points, matches_played, wins, losses, map_wins, map_losses, round_diff')
+          .eq('import_batch_id', leaderboardBatch.id)
+          .eq('team_id', teamId)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+    statsSeasonId
+      ? supabaseAdmin
+          .from('seasons')
+          .select('id, name, code, metadata')
+          .eq('id', statsSeasonId)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+    rankHistorySeasonId
+      ? loadTeamRankHistory(rankHistorySeasonId, teamId).catch(() => [])
+      : Promise.resolve([]),
+    completedTeamA.size > 0
+      ? supabaseAdmin
+          .from('match_maps')
+          .select('match_id, map_name, team_a_rounds, team_b_rounds, is_voided')
+          .in('match_id', [...completedTeamA.keys()])
+      : Promise.resolve({ data: [] }),
+  ])
+
+  const vetoStats = teamVetoStats(
+    teamId,
+    (vetoRuns ?? []) as VetoStatsMatch[],
+    (
+      (playedMapRows ?? []) as Array<
+        Omit<VetoStatsMap, 'team_a_id'> & { match_id: string; is_voided: boolean | null }
+      >
+    )
+      .filter((m) => !m.is_voided)
+      .map((m) => ({ ...m, team_a_id: completedTeamA.get(m.match_id) ?? '' }))
+  )
 
   const profileById = new Map<string, ProfileRow>()
   for (const p of profileRows ?? []) profileById.set(p.id, p)
@@ -373,6 +422,7 @@ export const load = async ({ params, locals }: { params: { id: string }; locals:
         }
       : null,
     rankHistory,
+    vetoStats,
     viewer: { isAdmin },
   }
 }

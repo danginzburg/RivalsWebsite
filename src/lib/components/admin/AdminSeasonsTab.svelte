@@ -20,7 +20,12 @@
     type SeasonStageKey,
   } from '$lib/seasons/schedule'
   import { seasonMvpName } from '$lib/seasons/mvp'
-  import { resolveMapPoolMode, type MapPoolMode } from '$lib/seasons/mapPool'
+  import {
+    mapKey,
+    resolveMapPoolMode,
+    resolveRetiredMaps,
+    type MapPoolMode,
+  } from '$lib/seasons/mapPool'
   import AdminSeasonBackfillCheck from './AdminSeasonBackfillCheck.svelte'
 
   const weekdayOptions = WEEKDAY_LABELS.map((label, day) => ({ value: String(day), label }))
@@ -61,6 +66,8 @@
     leaderboardBatches?: Array<{ id: string; label: string }>
     /** Every Valorant map + art, for the per-season map-pool picker. */
     valorantMaps?: Array<{ displayName: string; listViewIcon: string }>
+    /** The live ranked rotation, to flag custom-pool maps outside it; null when unknown. */
+    rankedRotation?: string[] | null
     createSeasonCode: string
     createSeasonName: string
     createSeasonKind: SeasonKind
@@ -94,6 +101,7 @@
     players = [],
     leaderboardBatches = [],
     valorantMaps = [],
+    rankedRotation = null,
     createSeasonCode,
     createSeasonName,
     createSeasonKind,
@@ -164,6 +172,31 @@
   /** Add or remove a map from a season's pool, keeping selection order. */
   function toggleMapInPool(pool: string[], mapName: string): string[] {
     return pool.includes(mapName) ? pool.filter((m) => m !== mapName) : [...pool, mapName]
+  }
+
+  /** Add or remove a map from the pool; a removed map can't stay retired. */
+  function toggleSeasonMap(state: SeasonEditState, mapName: string): SeasonEditState {
+    const mapPool = toggleMapInPool(state.mapPool, mapName)
+    const mapPoolRetired = (state.mapPoolRetired ?? []).filter((m) => mapPool.includes(m))
+    return { ...state, mapPool, mapPoolRetired }
+  }
+
+  /** Retire a pool map (the veto skips it) or bring it back. */
+  function toggleRetired(state: SeasonEditState, mapName: string): SeasonEditState {
+    const retired = state.mapPoolRetired ?? []
+    return {
+      ...state,
+      mapPoolRetired: retired.includes(mapName)
+        ? retired.filter((m) => m !== mapName)
+        : [...retired, mapName],
+    }
+  }
+
+  const rotationKeys = $derived(rankedRotation ? new Set(rankedRotation.map(mapKey)) : null)
+
+  /** True when the live rotation is known and doesn't include this map. */
+  function notInRanked(mapName: string): boolean {
+    return rotationKeys !== null && !rotationKeys.has(mapKey(mapName))
   }
 
   /** Sections default to all-on for any season saved before this field existed. */
@@ -288,6 +321,7 @@
                 )
               : [],
             mapPoolMode: resolveMapPoolMode(season.metadata as Record<string, unknown> | null),
+            mapPoolRetired: resolveRetiredMaps(season.metadata as Record<string, unknown> | null),
             sections: allSectionsOn(),
             links: [],
             schedule: resolveSeasonSchedule(season.metadata as Record<string, unknown> | null),
@@ -724,7 +758,8 @@
                     >
                       Map Pool
                       <span style="color: rgba(255,255,255,0.5);">
-                        {state.mapPool.length} selected
+                        {state.mapPool.length - (state.mapPoolRetired ?? []).length} in veto{#if (state.mapPoolRetired ?? []).length > 0}
+                          · {(state.mapPoolRetired ?? []).length} rotated out{/if}
                       </span>
                       <div class="ml-auto w-44">
                         <CustomSelect
@@ -749,7 +784,8 @@
                           out stay.
                         {:else}
                           Follows the ranked rotation: new maps are added automatically (daily, and
-                          on save); maps that rotate out stay in this season's pool.
+                          on save). Maps that rotate out stay in this season's pool but drop out of
+                          the veto, and come back if they return to the rotation.
                         {/if}
                       </div>
                       {#if resolveMapPoolMode(season.metadata as Record<string, unknown> | null) === 'competitive'}
@@ -761,9 +797,16 @@
                           <div class="map-pool-grid">
                             {#each state.mapPool as mapName (mapName)}
                               {@const art = valorantMaps.find((m) => m.displayName === mapName)}
-                              <div class="map-pool-chip map-pool-chip-on map-pool-chip-static">
+                              {@const retired = (state.mapPoolRetired ?? []).includes(mapName)}
+                              <div
+                                class="map-pool-chip map-pool-chip-on map-pool-chip-static"
+                                class:map-pool-chip-retired={retired}
+                              >
                                 {#if art}
                                   <img src={art.listViewIcon} alt="" class="map-pool-art" />
+                                {/if}
+                                {#if retired}
+                                  <span class="map-pool-tag">Rotated out</span>
                                 {/if}
                                 <span class="map-pool-name">{mapName}</span>
                               </div>
@@ -776,23 +819,57 @@
                         Map art is unavailable right now — reload to try again.
                       </div>
                     {:else}
+                      <div class="mb-2 text-xs" style="color: rgba(255,255,255,0.56);">
+                        Pick the season's maps. Retire a map that has left the season's rotation: it
+                        stays in the pool as played this season, but the veto skips it.
+                        {#if rankedRotation}
+                          “Not in ranked” marks maps outside the current ranked rotation.
+                        {/if}
+                      </div>
                       <div class="map-pool-grid">
                         {#each valorantMaps as map (map.displayName)}
                           {@const selected = state.mapPool.includes(map.displayName)}
-                          <button
-                            type="button"
-                            class="map-pool-chip"
-                            class:map-pool-chip-on={selected}
-                            aria-pressed={selected}
-                            onclick={() =>
-                              onSeasonEditChange(season.id, {
-                                ...state,
-                                mapPool: toggleMapInPool(state.mapPool, map.displayName),
-                              })}
-                          >
-                            <img src={map.listViewIcon} alt="" class="map-pool-art" />
-                            <span class="map-pool-name">{map.displayName}</span>
-                          </button>
+                          {@const retired =
+                            selected && (state.mapPoolRetired ?? []).includes(map.displayName)}
+                          <div class="map-pool-cell">
+                            <button
+                              type="button"
+                              class="map-pool-chip"
+                              class:map-pool-chip-on={selected}
+                              class:map-pool-chip-retired={retired}
+                              aria-pressed={selected}
+                              onclick={() =>
+                                onSeasonEditChange(
+                                  season.id,
+                                  toggleSeasonMap(state, map.displayName)
+                                )}
+                            >
+                              <img src={map.listViewIcon} alt="" class="map-pool-art" />
+                              {#if retired}
+                                <span class="map-pool-tag">Rotated out</span>
+                              {:else if notInRanked(map.displayName)}
+                                <span class="map-pool-tag map-pool-tag-muted">Not in ranked</span>
+                              {/if}
+                              <span class="map-pool-name">{map.displayName}</span>
+                            </button>
+                            {#if selected}
+                              <button
+                                type="button"
+                                class="map-pool-retire"
+                                aria-pressed={retired}
+                                title={retired
+                                  ? 'Put this map back in the veto'
+                                  : 'Keep this map in the season pool but skip it in the veto'}
+                                onclick={() =>
+                                  onSeasonEditChange(
+                                    season.id,
+                                    toggleRetired(state, map.displayName)
+                                  )}
+                              >
+                                {retired ? 'Restore' : 'Retire'}
+                              </button>
+                            {/if}
+                          </div>
                         {/each}
                       </div>
                     {/if}

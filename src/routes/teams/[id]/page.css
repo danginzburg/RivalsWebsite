@@ -499,6 +499,102 @@ a.former-name:hover {
   font-variant-numeric: tabular-nums;
 }
 
+/* Maps — picks and bans from site vetoes, and the record on each map. */
+.veto-head,
+.veto-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 3.5rem;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.veto-head.veto-wide,
+.veto-row.veto-wide {
+  grid-template-columns: minmax(0, 1fr) repeat(3, 3rem) 3.5rem;
+}
+
+.veto-head {
+  padding: 0.375rem 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.veto-row {
+  min-height: 2.25rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  font-size: 0.8125rem;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.veto-map {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.veto-pick {
+  color: var(--good);
+  font-weight: 600;
+}
+
+.veto-ban {
+  color: var(--bad);
+  font-weight: 600;
+}
+
+.veto-dim {
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.veto-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  margin: 0.75rem 0 0;
+  font-size: 0.75rem;
+}
+
+.veto-facts dt {
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.veto-facts dd {
+  margin: 0.125rem 0 0;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.results-toggle {
+  display: block;
+  width: 100%;
+  margin-top: 0.5rem;
+  padding: 0.5rem;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 0.375rem;
+  background: transparent;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.6);
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+
+.results-toggle:hover {
+  background: var(--row-hover);
+  color: rgba(255, 255, 255, 0.9);
+}
+
 /* Responsive */
 @media (max-width: 860px) {
   .cols {

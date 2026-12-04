@@ -353,6 +353,8 @@ export type SeasonEditState = {
   mapPool: string[]
   /** 'competitive' follows the ranked rotation; 'custom' is hand-picked. */
   mapPoolMode: MapPoolMode
+  /** Pool maps out of rotation: kept on the season, skipped by the veto. */
+  mapPoolRetired: string[]
   /** Which event-page sections are shown (all on by default). */
   sections: Record<SeasonSectionKey, boolean>
   /** Outbound links (e.g. off-site rulebook / signup / FAQ). */
