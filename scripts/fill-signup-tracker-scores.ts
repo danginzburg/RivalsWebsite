@@ -128,7 +128,7 @@ async function main() {
         const { rank } = await lookupPlayer(riotId)
         if (!rank) return null
         return {
-          currentRank: rank.currentRank,
+          currentRank: rank.actPeakRank,
           peakRank: rank.peakRank,
           peakSeasonId: rank.peakSeasonId,
         }

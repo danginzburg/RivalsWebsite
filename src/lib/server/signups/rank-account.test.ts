@@ -6,10 +6,11 @@ const main: RankTarget = { riotId: 'main#NA1', puuid: 'p-main' }
 const alt: RankTarget = { riotId: 'alt#NA1', puuid: 'p-alt' }
 const alt2: RankTarget = { riotId: 'alt2#NA1', puuid: 'p-alt2' }
 
+/** `currentRank` is the signup's current rank: the act peak, which scoring reads. */
 function found(currentRank: string, peakRank: string, gamesInWindow: number) {
   return {
     account: { name: '', tag: '', puuid: null },
-    rank: { currentRank, peakRank, gamesInWindow },
+    rank: { currentRank, actPeakRank: currentRank, peakRank, gamesInWindow },
   }
 }
 

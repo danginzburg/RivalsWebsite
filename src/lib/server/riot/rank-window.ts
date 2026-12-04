@@ -42,6 +42,14 @@ export type RankSummary = {
   currentSource: 'current' | 'last-act' | null
   /** Act label the fallback current rank came from, e.g. "V26 A4". */
   currentAct: string | null
+  /**
+   * Highest tier reached in the player's current act: the best of that act's
+   * wins and its end rank, or the live rank if higher. When the player is
+   * unrated now, the same reading over their most recent ranked act.
+   */
+  actPeakTier: Tier | null
+  /** Act `actPeakTier` was read from, e.g. "V26 A6". */
+  actPeakAct: string | null
   /** Highest tier reached in any act since V26 Act 1. */
   peakTier: Tier | null
   peakAct: string | null
@@ -131,6 +139,28 @@ export function summarizeRank(payload: MmrV3Payload): RankSummary {
     }
   }
 
+  // The newest act with games is the current one (Henrik lists the act in
+  // progress once the player has played it). A player who has not queued yet
+  // this act reads from the act they last played.
+  let actPeakTier: Tier | null = null
+  let actPeakAct: string | null = null
+  if (currentSource === 'current' && currentTier) {
+    // Live rank: the newest act only, and the live rank can be above any win.
+    const newest = acts.at(-1)
+    const best = newest ? actPeak(newest) : null
+    actPeakTier = best && best.id > currentTier.id ? best : currentTier
+    actPeakAct = actLabel(newest?.season?.short)
+  } else {
+    // Unrated now: the most recent act that recorded a rank.
+    for (const act of [...acts].reverse()) {
+      const tier = actPeak(act)
+      if (!tier) continue
+      actPeakTier = tier
+      actPeakAct = actLabel(act.season?.short)
+      break
+    }
+  }
+
   let peakTier: Tier | null = null
   let peakAct: string | null = null
   for (const act of acts) {
@@ -150,7 +180,17 @@ export function summarizeRank(payload: MmrV3Payload): RankSummary {
 
   const gamesInWindow = acts.reduce((sum, act) => sum + Number(act.games ?? 0), 0)
 
-  return { currentTier, currentRr, currentSource, currentAct, peakTier, peakAct, gamesInWindow }
+  return {
+    currentTier,
+    currentRr,
+    currentSource,
+    currentAct,
+    actPeakTier,
+    actPeakAct,
+    peakTier,
+    peakAct,
+    gamesInWindow,
+  }
 }
 
 /** One ranked game from HenrikDev's stored MMR history (v2). */

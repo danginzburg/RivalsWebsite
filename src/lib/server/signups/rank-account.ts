@@ -18,7 +18,8 @@ import type { RankLookup } from '$lib/server/riot/henrik'
 export type RankTarget = { riotId: string | null; puuid: string | null }
 
 function describe(target: RankTarget, { account, rank }: RankLookup): CheckedAccount {
-  const currentRank = rank?.currentRank ?? null
+  // A signup's current rank is the peak of the current act, not the live rank.
+  const currentRank = rank?.actPeakRank ?? null
   const peakRank = rank?.peakRank ?? null
   const fetched = account.name && account.tag ? `${account.name}#${account.tag}` : null
   return {
