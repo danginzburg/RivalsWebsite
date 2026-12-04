@@ -1,10 +1,11 @@
 import { waitUntil } from '@vercel/functions'
+import { filterMatchDmOptIns } from './match-dms'
 import { supabaseAdmin } from '$lib/supabase/admin'
 import { getTeamLogoUrl } from '$lib/server/teams/logo'
 import { sectionLabel } from '$lib/stats/sections'
 import type { PickemEvent } from '$lib/pickems'
 import { loadPickemFinal } from '$lib/server/og/pickem-card'
-import { loadStandings } from '$lib/server/leaderboard/standings'
+import { loadStandings, saveAnnouncedOrder } from '$lib/server/leaderboard/standings'
 import { loadSeasonReplay } from '$lib/server/leaderboard/history'
 import { ranksAsOf, seriesPlayedBetween } from '$lib/server/leaderboard/rank-history'
 import { cardVersion } from '$lib/meta'
@@ -341,8 +342,8 @@ async function loadRosterDiscordIds(teamIds: Array<string | null>): Promise<stri
 
 /**
  * The morning-of reminder: posted in the match's thread with every rostered
- * player @mentioned, once per start time. DMs to each player are built but
- * switched off (REMINDER_DMS_ENABLED) until players can opt in.
+ * player @mentioned, once per start time, and DMed to the rostered players
+ * who opted in with `/match-dms on`.
  */
 export async function postMatchReminder(matchId: string) {
   const match = await loadAnnounceableMatch(matchId)
@@ -361,14 +362,9 @@ export async function postMatchReminder(matchId: string) {
       threadId,
     })
   }
-  if (REMINDER_DMS_ENABLED) await dmMatchReminder(reminderKey, reminder, players, threadId)
+  const dmRecipients = await filterMatchDmOptIns(players)
+  await dmMatchReminder(reminderKey, reminder, dmRecipients, threadId)
 }
-
-/**
- * Off for now: DMing every player felt too pushy to start. Before turning it
- * on, filter `players` to those who opted in (a profile setting).
- */
-const REMINDER_DMS_ENABLED = false
 
 async function dmMatchReminder(
   reminderKey: string,
@@ -645,6 +641,8 @@ const WEEKLY_STANDINGS_PING = true
  * table, each team's movement over the past week, and the standings card.
  * Skipped between seasons and in a week with no standings series (nothing
  * moved). One post per season per `weekKey`, so a rerun never double-posts.
+ * Uses the live order (not the page's held one), and once posted, makes it the
+ * order the /leaderboard page shows until next week's post.
  */
 export async function postWeeklyStandings(weekKey: string, now: number = Date.now()) {
   const standings = await loadStandings()
@@ -689,7 +687,7 @@ export async function postWeeklyStandings(weekKey: string, now: number = Date.no
     season.name,
     standings.rows.slice(0, 8).map((r) => [r.id, r.name, r.logo_url, r.stats]),
   ])
-  return post(
+  const result = await post(
     'announcements',
     'weekly_standings',
     `${season.id}:${weekKey}`,
@@ -702,6 +700,9 @@ export async function postWeeklyStandings(weekKey: string, now: number = Date.no
     }),
     { mode: 'once', ping: WEEKLY_STANDINGS_PING }
   )
+  // The /leaderboard page holds this order until the next weekly post.
+  if (result === 'posted') await saveAnnouncedOrder(season.id, standings.rows)
+  return result
 }
 
 // ── Admin alerts ────────────────────────────────────────────────────────────

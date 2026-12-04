@@ -116,6 +116,64 @@ describe('summarizeRank', () => {
     expect(result.currentTier).toEqual(tier(12, 'Gold 1'))
     expect(result.peakTier).toEqual(tier(12, 'Gold 1'))
   })
+
+  describe('actPeakTier', () => {
+    it('takes the best win of the current act over a lower live rank', () => {
+      // The shape of a live response: wins listed highest first.
+      const result = summarizeRank({
+        current: { tier: tier(21, 'Ascendant 1'), rr: 59 },
+        seasonal: [
+          act('e11a4', tier(24, 'Immortal 1')),
+          act('e11a6', tier(21, 'Ascendant 1'), [tier(22, 'Ascendant 2'), tier(21, 'Ascendant 1')]),
+        ],
+      })
+
+      expect(result.currentTier).toEqual(tier(21, 'Ascendant 1'))
+      expect(result.actPeakTier).toEqual(tier(22, 'Ascendant 2'))
+      expect(result.actPeakAct).toBe('V26 A6')
+    })
+
+    it('ignores earlier acts while the player has a live rank', () => {
+      const result = summarizeRank({
+        current: { tier: tier(18, 'Diamond 1'), rr: 0 },
+        seasonal: [act('e11a4', tier(24, 'Immortal 1')), act('e11a6', tier(18, 'Diamond 1'))],
+      })
+
+      expect(result.actPeakTier).toEqual(tier(18, 'Diamond 1'))
+    })
+
+    it('uses the live rank when it is above every win this act', () => {
+      const result = summarizeRank({
+        current: { tier: tier(22, 'Ascendant 2'), rr: 5 },
+        seasonal: [act('e11a6', tier(21, 'Ascendant 1'))],
+      })
+
+      expect(result.actPeakTier).toEqual(tier(22, 'Ascendant 2'))
+      expect(result.actPeakAct).toBe('V26 A6')
+    })
+
+    it('reads the last ranked act when the player is unrated now', () => {
+      const result = summarizeRank({
+        current: { tier: UNRATED, rr: 0 },
+        seasonal: [
+          act('e11a3', tier(15, 'Platinum 1'), [tier(16, 'Platinum 2'), tier(15, 'Platinum 1')]),
+          act('e11a5', UNRATED, [UNRATED], 3), // placements only
+        ],
+      })
+
+      expect(result.actPeakTier).toEqual(tier(16, 'Platinum 2'))
+      expect(result.actPeakAct).toBe('V26 A3')
+    })
+
+    it('is null with nothing played since V26 A1', () => {
+      const result = summarizeRank({
+        current: { tier: tier(21, 'Ascendant 1'), rr: 10 },
+        seasonal: [act('e9a3', tier(21, 'Ascendant 1'))],
+      })
+
+      expect(result.actPeakTier).toBeNull()
+    })
+  })
 })
 
 describe('rankAtTime', () => {

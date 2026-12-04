@@ -287,7 +287,7 @@ export const load = async ({
   ] = await Promise.all([
     supabaseAdmin
       .from('accolade_assignments')
-      .select('accolade_id, context, accolades (id, name, logo_path, icon_key)')
+      .select('accolade_id, context, season_id, accolades (id, name, logo_path, icon_key)')
       .eq('profile_id', profileId),
     supabaseAdmin
       .from('player_match_map_stats')
@@ -397,6 +397,8 @@ export const load = async ({
       name: acc?.name ?? 'Accolade',
       icon_key: acc?.icon_key ?? null,
       context: a.context ?? null,
+      // Lets the client hide accolades won in external events.
+      season_id: (a.season_id ?? null) as string | null,
       logo_url: acc?.logo_path
         ? supabaseAdmin.storage.from('team-logos').getPublicUrl(acc.logo_path).data.publicUrl
         : null,

@@ -2,7 +2,16 @@ import { supabaseAdmin } from '$lib/supabase/admin'
 import { TtlCache } from '$lib/server/cache'
 import { loadActiveSeasonTeams, siteOrigin } from '$lib/server/discord-events/sync'
 import { matchUrl, parseMatchTitle } from '$lib/server/discord-events/plan'
-import { CANCEL_MATCH, CREATE_MATCH, LINK_MATCH, SET_TIME, STREAM } from './commands'
+import {
+  CANCEL_MATCH,
+  CREATE_MATCH,
+  LINK_MATCH,
+  MATCH_DMS,
+  POSTPONE,
+  SET_TIME,
+  STREAM,
+} from './commands'
+import { setMatchDmOptIn } from '$lib/server/discord/match-dms'
 import { cancelMatchProblem, matchCancelledMessage } from './cancel'
 import { editOriginalResponse } from '$lib/server/discord-events/api'
 import { inBackground } from '$lib/server/discord/announce'
@@ -17,6 +26,7 @@ import {
 import {
   loadSettableMatch,
   matchForThread,
+  postponeProblem,
   setMatchTime,
   setTimeConfirmation,
   setTimeProblem,
@@ -45,6 +55,7 @@ import {
 } from './threads'
 import {
   matchCreatedMessage,
+  matchPostponedMessage,
   parseReviewButtonId,
   parseStreamLink,
   pickMatchTeams,
@@ -505,8 +516,64 @@ async function runCancelMatch(
   return { type: Response.DeferredMessage }
 }
 
+/**
+ * `/postpone` in a linked thread: the match keeps its place but loses its
+ * time, so its Discord event comes down until `/set-time` gives it a new one.
+ * Staff postpone outright; a player's postponement takes effect too and is
+ * flagged for staff, who can restore the old time.
+ */
+async function runPostpone(
+  interaction: Interaction,
+  requestOrigin: string
+): Promise<InteractionResponse> {
+  const problem = linkMatchChannelProblem(interaction.channel, schedulingForumId(), 'postpone')
+  if (problem) return reply(problem, true)
+  const matchId = await matchForThread(interaction.channel!.id)
+  if (!matchId) return reply('This thread has no match to postpone.', true)
+  const match = await loadSettableMatch(matchId)
+  const refusal = postponeProblem(match)
+  if (refusal) return reply(refusal, true)
+
+  const { application_id: appId, token } = interaction
+  if (!appId || !token) return reply('Discord sent an incomplete request. Try again.', true)
+  const isStaff = canSetMatchTime(interaction.member)
+  const userId = interaction.member?.user?.id ?? null
+  const previous = match!.scheduled_at!
+  const reason = optionValue(interaction, 'reason').slice(0, 200)
+  inBackground('postpone match', async () => {
+    let body: unknown
+    try {
+      await setMatchTime({
+        matchId,
+        scheduledAt: null,
+        actorProfileId: await profileForDiscordUser(userId),
+        origin: siteOrigin(requestOrigin),
+      })
+      if (isStaff) await settleReview(matchId, 'time', null)
+      else await flagTimeForReview(matchId, { by: userId, from: previous, to: null })
+      body = matchPostponedMessage({
+        pairing: match!.pairing,
+        matchId,
+        previousUnix: Math.floor(new Date(previous).getTime() / 1000),
+        postponerId: userId,
+        reason,
+        review: !isStaff,
+      })
+    } catch (err) {
+      console.error('postpone failed:', err)
+      body = {
+        content: 'Something went wrong postponing the match. Try again in a minute.',
+        allowed_mentions: { parse: [] },
+      }
+    }
+    await editOriginalResponse(appId, token, body)
+  })
+  return { type: Response.DeferredMessage }
+}
+
+/** Whether `iso` is the time a review button names; a unix of 0 means no time (a postponement). */
 const sameSecond = (iso: string | null, unix: number) =>
-  iso != null && Math.floor(new Date(iso).getTime() / 1000) === unix
+  unix === 0 ? iso == null : iso != null && Math.floor(new Date(iso).getTime() / 1000) === unix
 
 /**
  * Staff answering a review prompt: a match or a time a player set from the
@@ -578,7 +645,9 @@ async function answerReview(
     return { type: Response.DeferredUpdate }
   }
 
-  const subject = `The time <t:${button.unix}:F> for **${match.pairing}**`
+  const subject = button.unix
+    ? `The time <t:${button.unix}:F> for **${match.pairing}**`
+    : `Postponing **${match.pairing}**`
   if (!review.time || !sameSecond(review.time.to, button.unix)) {
     return closePrompt(reviewClosedMessage('stale', subject, null, 'the time has changed since'))
   }
@@ -596,6 +665,14 @@ async function answerReview(
         const back = review.time!.from
         if (setTimeProblem(match)) {
           body = reviewClosedMessage('stale', subject, null, 'the match is over')
+        } else if (button.unix === 0 && back && Date.parse(back) <= Date.now()) {
+          // Restoring a time that has gone by would schedule the match in the past.
+          body = reviewClosedMessage(
+            'stale',
+            subject,
+            null,
+            'its old time has passed; set a new one with `/set-time`'
+          )
         } else {
           await setMatchTime({
             matchId: button.matchId,
@@ -803,11 +880,46 @@ export async function handleInteraction(
       return runCreateMatch(interaction, requestOrigin)
     }
   }
+  if (command === POSTPONE.name && interaction.type === InteractionType.Command) {
+    return runPostpone(interaction, requestOrigin)
+  }
   if (command === CANCEL_MATCH.name && interaction.type === InteractionType.Command) {
     return runCancelMatch(interaction, requestOrigin)
   }
   if (command === STREAM.name && interaction.type === InteractionType.Command) {
     return runStream(interaction, requestOrigin)
   }
+  if (command === MATCH_DMS.name && interaction.type === InteractionType.Command) {
+    return runMatchDms(interaction)
+  }
   return reply('This command isn’t supported.', true)
+}
+
+/** `/match-dms on|off`: anyone, anywhere in the server; the reply is private. */
+async function runMatchDms(interaction: Interaction): Promise<InteractionResponse> {
+  const userId = interaction.member?.user?.id
+  if (!userId) return reply('Run `/match-dms` in the server, not in a DM.', true)
+  const on = optionValue(interaction, 'setting') === 'on'
+  try {
+    await setMatchDmOptIn(userId, on)
+  } catch (err) {
+    console.error(err)
+    return reply('Couldn’t save that. Try again in a minute.', true)
+  }
+  if (!on) {
+    return reply('Match-day DMs are off. You’ll still be pinged in your match threads.', true)
+  }
+  const linked = await profileForDiscordUser(userId)
+  return reply(
+    [
+      'Match-day DMs are on. On the morning of each of your matches, the bot will DM you the time and a link to the thread. Turn them off any time with `/match-dms off`.',
+      'Make sure **Allow direct messages from server members** is on for this server (Privacy Settings), or the DM can’t reach you.',
+      linked
+        ? null
+        : 'Your Discord account isn’t linked to a site profile yet, so the bot can’t tell which team you play for. Log in on the site with Discord to link it.',
+    ]
+      .filter(Boolean)
+      .join('\n\n'),
+    true
+  )
 }

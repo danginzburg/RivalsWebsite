@@ -39,8 +39,9 @@ Once a day at 10 AM Eastern (`vercel.json`, `0 15 * * *` UTC, so 11 AM during da
 `GET /api/cron/discord` posts:
 
 - **Match day** in the thread of each match still to play today (until midnight Central), @mentioning
-  every rostered player with a linked Discord account (`profiles.discord_id`). Bot DMs to each player
-  are implemented but switched off (`REMINDER_DMS_ENABLED` in `announce.ts`) until there is an opt-in.
+  every rostered player with a linked Discord account (`profiles.discord_id`). Rostered players who
+  opted in with the bot's `/match-dms on` (`discord_match_dm_optins`, `match-dms.ts`) also get it as a
+  DM; players with server DMs closed are skipped.
 - **Pick'em locks today** for an open pick'em that locks before midnight Central
 - **Weekly standings** on Mondays, in #rivals-annoucements: every ranked team's record, map record,
   round difference and movement since a week ago (▲/▼, 🆕 for a team's first series), the week's biggest

@@ -92,6 +92,8 @@ it('confirms the exact turn and lets admins undo the completed veto', async () =
   const order = page.getByRole('list', { name: /^Decider/ })
   await expect.element(order.getByText('Side for decider', { exact: true })).toBeVisible()
   await expect.element(order.getByRole('listitem').last()).toBeVisible()
+  // The Discord bot links to /matches/<id>#veto.
+  expect(document.getElementById('veto')?.getAttribute('aria-labelledby')).toBe('vp-title')
 
   const unchosen = page.getByRole('button', { name: 'Choose a map to ban' })
   await expect.element(unchosen).toHaveAttribute('aria-disabled', 'true')

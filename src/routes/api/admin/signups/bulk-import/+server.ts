@@ -102,7 +102,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
       const { lookup, check } = await pickSignupAccount(target, target.alts, (account) =>
         lookupSignupRank(account, opts)
       )
-      const currentRank = lookup.rank?.currentRank ?? null
+      const currentRank = lookup.rank?.actPeakRank ?? null
       const peakRank = lookup.rank?.peakRank ?? null
       if (!check && !currentRank && !peakRank) return null
       return { currentRank, peakRank, altCheck: check }

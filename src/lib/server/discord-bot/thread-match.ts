@@ -161,7 +161,7 @@ export async function settleReview(
 /** Record a time set from a thread by a player, for staff to review. */
 export async function flagTimeForReview(
   matchId: string,
-  entry: { by: string | null; from: string | null; to: string }
+  entry: { by: string | null; from: string | null; to: string | null }
 ): Promise<void> {
   const current = await loadReview(matchId)
   const previous = current?.time
@@ -275,7 +275,7 @@ export async function loadCancellableMatch(matchId: string): Promise<Cancellable
     supabaseAdmin
       .from('matches')
       .select(
-        `id, status, approval_status, metadata, team_a_id, team_b_id,
+        `id, status, approval_status, metadata, team_a_id, team_b_id, scheduled_at,
          team_a:teams!matches_team_a_id_fkey (name),
          team_b:teams!matches_team_b_id_fkey (name)`
       )
@@ -297,6 +297,7 @@ export async function loadCancellableMatch(matchId: string): Promise<Cancellable
     outOfGroup: metadata?.out_of_group === true,
     teamIds: [data.team_a_id, data.team_b_id].filter((id): id is string => Boolean(id)),
     mapCount: count ?? 0,
+    scheduledAt: (data.scheduled_at as string | null) ?? null,
   }
 }
 

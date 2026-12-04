@@ -44,6 +44,12 @@ export type RiotRank = {
   currentSource: 'current' | 'last-act' | null
   /** Act the fallback current rank came from, e.g. "V26 A4". */
   currentAct: string | null
+  /** Highest tier reached in the current act (see `RankSummary.actPeakTier`). */
+  actPeakTier: string | null
+  /** League rank for `actPeakTier`: what a signup's "current rank" is. */
+  actPeakRank: string | null
+  /** Act the act peak was read from, e.g. "V26 A6". */
+  actPeakAct: string | null
   /** Highest tier reached since V26 Act 1. */
   peakTier: string | null
   peakRank: string | null
@@ -213,6 +219,7 @@ function toRiotRank(data: MmrV3Payload): RiotRank {
   const summary = summarizeRank(data)
   const currentTier = summary.currentTier?.name ?? null
   const peakTier = summary.peakTier?.name ?? null
+  const actPeakTier = summary.actPeakTier?.name ?? null
 
   return {
     currentTier,
@@ -220,6 +227,9 @@ function toRiotRank(data: MmrV3Payload): RiotRank {
     currentRr: summary.currentRr,
     currentSource: summary.currentSource,
     currentAct: summary.currentAct,
+    actPeakTier,
+    actPeakRank: toLeagueRank(actPeakTier),
+    actPeakAct: summary.actPeakAct,
     peakTier,
     peakRank: toLeagueRank(peakTier),
     peakSeason: summary.peakAct,

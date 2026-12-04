@@ -327,13 +327,15 @@ export function planLinked(input: {
   const effectiveStart = site.scheduledAt ?? match.scheduled_at
   const effectiveTwitch = site.twitchUrl !== undefined ? site.twitchUrl : match.twitch_url
 
-  // Finished or called off on the site.
+  // Finished, called off or postponed (time taken off) on the site. The site
+  // took the event down, not Discord, so its old start doesn't block a new
+  // event if the match gets that same time back (see `shouldCreateEvent`).
   if (!isEventWorthy(match)) {
     return {
       site,
       discord: endEvent(event!),
       close: true,
-      snapshot,
+      snapshot: { ...snapshot, site_start: null },
     }
   }
 

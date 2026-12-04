@@ -3,6 +3,16 @@ import { describe, expect, it, vi } from 'vitest'
 // Keep a developer's local .env (a real forum id, say) out of these tests.
 vi.mock('$env/dynamic/private', () => ({ env: {} }))
 
+const { setMatchDmOptIn, profileForDiscordUser } = vi.hoisted(() => ({
+  setMatchDmOptIn: vi.fn(async () => {}),
+  profileForDiscordUser: vi.fn(async (): Promise<string | null> => 'profile-1'),
+}))
+vi.mock('$lib/server/discord/match-dms', () => ({ setMatchDmOptIn }))
+vi.mock('$lib/server/discord-events/sync', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('$lib/server/discord-events/sync')>()),
+  profileForDiscordUser,
+}))
+
 import { handleInteraction, linkMatchChannelProblem } from './interactions'
 
 const ORIGIN = 'https://rivals.example'
@@ -149,5 +159,55 @@ describe('linkMatchChannelProblem', () => {
     expect(linkMatchChannelProblem({ id: 't', type: 11, parent_id: 'other' }, 'forum')).toContain(
       'forum'
     )
+  })
+})
+
+describe('/match-dms', () => {
+  const run = (setting: string, userId: string | null = 'u1') =>
+    handleInteraction(
+      {
+        type: 2,
+        data: { name: 'match-dms', options: [{ name: 'setting', type: 3, value: setting }] },
+        channel: { id: 'general', type: 0 },
+        member: userId ? { user: { id: userId }, permissions: '0' } : undefined,
+      },
+      ORIGIN
+    )
+
+  it('opts a player in, privately, from any channel', async () => {
+    setMatchDmOptIn.mockClear()
+    const res = await run('on')
+    expect(setMatchDmOptIn).toHaveBeenCalledWith('u1', true)
+    expect(res.data?.flags).toBe(64)
+    expect(String(res.data?.content)).toContain('Match-day DMs are on')
+    expect(String(res.data?.content)).not.toContain('isn’t linked')
+  })
+
+  it('warns when the Discord account has no site profile', async () => {
+    profileForDiscordUser.mockResolvedValueOnce(null)
+    const res = await run('on')
+    expect(String(res.data?.content)).toContain('isn’t linked')
+  })
+
+  it('opts a player out', async () => {
+    setMatchDmOptIn.mockClear()
+    const res = await run('off')
+    expect(setMatchDmOptIn).toHaveBeenCalledWith('u1', false)
+    expect(String(res.data?.content)).toContain('Match-day DMs are off')
+  })
+
+  it('says so when the setting cannot be saved', async () => {
+    setMatchDmOptIn.mockRejectedValueOnce(new Error('db down'))
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {})
+    const res = await run('on')
+    expect(res.data?.flags).toBe(64)
+    expect(String(res.data?.content)).toContain('Couldn’t save')
+  })
+
+  it('refuses without a server member', async () => {
+    setMatchDmOptIn.mockClear()
+    const res = await run('on', null)
+    expect(setMatchDmOptIn).not.toHaveBeenCalled()
+    expect(res.data?.flags).toBe(64)
   })
 })

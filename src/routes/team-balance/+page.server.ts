@@ -3,7 +3,12 @@ import { supabaseAdmin } from '$lib/supabase/admin'
 import { effectiveValue } from '$lib/server/signups'
 import { loadSignupSeason } from '$lib/server/signups/season'
 import { loadPlayerDirectory } from '$lib/server/players/directory'
-import { TEAM_MAX_AVERAGE, TEAM_MAX_IMMORTAL_TOTAL, isImmortalPeak } from '$lib/team-balance'
+import {
+  TEAM_MIN_TOTAL,
+  TEAM_MAX_TOTAL,
+  TEAM_MAX_IMMORTAL_TOTAL,
+  isImmortalPeak,
+} from '$lib/team-balance'
 
 /**
  * Players with an approved signup carry a rating from the signup formula.
@@ -18,7 +23,11 @@ import { TEAM_MAX_AVERAGE, TEAM_MAX_IMMORTAL_TOTAL, isImmortalPeak } from '$lib/
 export const load = async ({ locals }: { locals: App.Locals }) => {
   await requireNavPage(locals, 'team-balance')
   const season = await loadSignupSeason()
-  const teamCap = { maxAverage: TEAM_MAX_AVERAGE, maxImmortalTotal: TEAM_MAX_IMMORTAL_TOTAL }
+  const teamCap = {
+    minTotal: TEAM_MIN_TOTAL,
+    maxTotal: TEAM_MAX_TOTAL,
+    maxImmortalTotal: TEAM_MAX_IMMORTAL_TOTAL,
+  }
 
   // The caps stay hidden from players until the season is marked active, so they
   // are announced with the season. Admins always see them.

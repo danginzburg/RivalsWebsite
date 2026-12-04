@@ -128,4 +128,47 @@ export const CANCEL_MATCH = {
   ],
 } as const
 
-export const COMMANDS = [CREATE_MATCH, SET_TIME, STREAM, CANCEL_MATCH, LINK_MATCH]
+export const POSTPONE = {
+  name: 'postpone',
+  description: 'Take this match’s time off until a new one is agreed; it stays on, not cancelled',
+  type: 1,
+  contexts: [0],
+  options: [
+    {
+      type: STRING_OPTION,
+      name: 'reason',
+      description: 'Why it’s on hold, shown in the thread',
+      required: false,
+      max_length: 200,
+    },
+  ],
+} as const
+
+export const MATCH_DMS = {
+  name: 'match-dms',
+  description: 'Get (or stop) a DM from the bot on the day of each of your matches',
+  type: 1,
+  contexts: [0],
+  options: [
+    {
+      type: STRING_OPTION,
+      name: 'setting',
+      description: 'On to get match-day DMs, off to stop them',
+      required: true,
+      choices: [
+        { name: 'on', value: 'on' },
+        { name: 'off', value: 'off' },
+      ],
+    },
+  ],
+} as const
+
+export const COMMANDS = [
+  CREATE_MATCH,
+  SET_TIME,
+  POSTPONE,
+  STREAM,
+  CANCEL_MATCH,
+  LINK_MATCH,
+  MATCH_DMS,
+]

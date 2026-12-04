@@ -46,6 +46,7 @@
   const hasExternalContent = $derived(
     allTeamHistory.some((e) => isExternalSeason(e.season?.id)) ||
       allMatchHistory.some((e) => isExternalSeason(e.match?.season_id)) ||
+      (data.accolades ?? []).some((a) => isExternalSeason(a.season_id)) ||
       batchEvents.some((ev) => ev.external && statBatches.some((b) => b.event === ev.name))
   )
   const matchHistory = $derived(
@@ -239,14 +240,19 @@
   )
 
   const mapStatsScope = $derived((data.mapStatsScope ?? null) as string | null)
-  const accolades = $derived(
+  const allAccolades = $derived(
     (data.accolades ?? []) as Array<{
       id: string
       name: string
       icon_key: string | null
       context: string | null
+      season_id: string | null
       logo_url: string | null
     }>
+  )
+  // Accolades won in an external event follow the external-events toggle.
+  const accolades = $derived(
+    hideExternal ? allAccolades.filter((a) => !isExternalSeason(a.season_id)) : allAccolades
   )
 
   let riotIdBaseValue = $state('')

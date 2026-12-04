@@ -51,7 +51,8 @@
   const season = $derived(data.season)
   /** Null for non-admins until the season is marked active. */
   const cap = $derived(data.cap)
-  const maxAverage = $derived(cap?.maxAverage ?? 0)
+  const minTotal = $derived(cap?.minTotal ?? 0)
+  const maxTotal = $derived(cap?.maxTotal ?? 0)
   const maxImmortalTotal = $derived(cap?.maxImmortalTotal ?? 0)
   const isAdmin = $derived(data.user?.role === 'admin')
 
@@ -112,23 +113,21 @@
   const unknownCount = $derived(names.filter((_, i) => isUnknown(i)).length)
 
   const totalValue = $derived(matchedRoster.reduce((sum, p) => sum + p.value, 0))
-  const average = $derived(matchedRoster.length > 0 ? totalValue / matchedRoster.length : 0)
   const allFilled = $derived(matchedRoster.length === ROSTER_SIZE)
+
+  // Compared in hundredths, like the stored values, so 100.00 against a 100 cap
+  // is not over by float noise.
+  const cents = (n: number) => Math.round(n * 100)
 
   /** Combined score of the roster's Immortal-peak players, which has its own cap. */
   const immortalPlayers = $derived(matchedRoster.filter((p) => p.immortalPeak))
   const immortalTotal = $derived(immortalPlayers.reduce((sum, p) => sum + p.value, 0))
-  // Rounded like the stored values, so 65.00 against a 65 cap is not over by float noise.
-  const immortalOver = $derived(
-    cap !== null && Math.round(immortalTotal * 100) > Math.round(maxImmortalTotal * 100)
-  )
-  const averageOver = $derived(cap !== null && average > maxAverage)
-  const isEligible = $derived(cap !== null && allFilled && !averageOver && !immortalOver)
-
-  /** Rating headroom left for the slots still empty. */
-  const slotsLeft = $derived(ROSTER_SIZE - matchedRoster.length)
-  const maxForNext = $derived(
-    slotsLeft > 0 ? (maxAverage * ROSTER_SIZE - totalValue) / slotsLeft : 0
+  const immortalOver = $derived(cap !== null && cents(immortalTotal) > cents(maxImmortalTotal))
+  const totalOver = $derived(cap !== null && cents(totalValue) > cents(maxTotal))
+  // Only a full five can be under the minimum; a partial roster is still being built.
+  const totalUnder = $derived(cap !== null && allFilled && cents(totalValue) < cents(minTotal))
+  const isEligible = $derived(
+    cap !== null && allFilled && !totalOver && !totalUnder && !immortalOver
   )
 
   /** Players already picked, so the picker does not offer duplicates. */
@@ -219,8 +218,8 @@
           <AlertCircle size={15} class="tb-notice-icon" />
           <p>
             <strong>Cap not announced yet.</strong>
-            The team average cap will be shown here once the season starts. You can still build a roster
-            and see its average.
+            The team cap will be shown here once the season starts. You can still build a roster and see
+            its total.
           </p>
         </div>
       {/if}
@@ -250,20 +249,16 @@
       <section class="tb-summary" aria-label="Roster summary">
         <div class="tb-stats">
           <div class="tb-stat">
-            <span class="tb-stat-label">Team average</span>
+            <span class="tb-stat-label">Team total</span>
             <span
               class="tb-stat-value"
-              class:tb-over={cap && allFilled && !isEligible}
+              class:tb-over={totalOver || totalUnder}
               class:tb-ok={isEligible}
             >
-              {matchedRoster.length > 0 ? average.toFixed(2) : '—'}
+              {matchedRoster.length > 0 ? totalValue.toFixed(2) : '—'}{cap ? ` / ${maxTotal}` : ''}
             </span>
           </div>
           {#if cap}
-            <div class="tb-stat">
-              <span class="tb-stat-label">Cap</span>
-              <span class="tb-stat-value tb-muted">{maxAverage}</span>
-            </div>
             <div class="tb-stat">
               <span class="tb-stat-label">Immortal peaks</span>
               <span
@@ -279,14 +274,6 @@
             <span class="tb-stat-label">Players</span>
             <span class="tb-stat-value tb-muted">{matchedRoster.length}/{ROSTER_SIZE}</span>
           </div>
-          {#if cap && slotsLeft > 0 && matchedRoster.length > 0}
-            <div class="tb-stat">
-              <span class="tb-stat-label">Budget per empty slot</span>
-              <span class="tb-stat-value" class:tb-over={maxForNext < 0}
-                >{maxForNext.toFixed(2)}</span
-              >
-            </div>
-          {/if}
         </div>
 
         {#if cap && allFilled}
@@ -298,16 +285,24 @@
             {#if isEligible}
               <CheckCircle size={16} />
               <span>
-                <strong>Eligible.</strong> Average {average.toFixed(2)} is within the
-                {maxAverage} cap.
+                <strong>Eligible.</strong> Total {totalValue.toFixed(2)} is within the
+                {minTotal}–{maxTotal} range.
               </span>
             {:else}
               <XCircle size={16} />
               <span>
-                <strong>Over the cap.</strong>
-                {#if averageOver}
-                  Average {average.toFixed(2)} exceeds {maxAverage} by
-                  {(average - maxAverage).toFixed(2)}.
+                <strong
+                  >{totalUnder && !totalOver && !immortalOver
+                    ? 'Under the minimum.'
+                    : 'Over the cap.'}</strong
+                >
+                {#if totalOver}
+                  Total {totalValue.toFixed(2)} exceeds {maxTotal} by
+                  {(totalValue - maxTotal).toFixed(2)}.
+                {/if}
+                {#if totalUnder}
+                  Total {totalValue.toFixed(2)} is {(minTotal - totalValue).toFixed(2)} short of the
+                  {minTotal} minimum.
                 {/if}
                 {#if immortalOver}
                   Immortal-peak players total {immortalTotal.toFixed(2)}, over the
@@ -441,9 +436,9 @@
       <footer class="tb-foot">
         <p class="tb-foot-note">
           Each player's value is their signup score: current and peak rank plus a bonus for how they
-          played against players of their rank in past seasons, with any admin adjustment. Players
-          who peaked Immortal or Radiant also count toward the Immortal-peak limit. Names that don't
-          match a registered player are ignored.
+          played against players of their rank in past seasons, with any admin adjustment. Only the
+          starting five count; subs don't. Players who peaked Immortal or Radiant also count toward
+          the Immortal-peak limit. Names that don't match a registered player are ignored.
         </p>
         <button type="button" class="tb-btn" onclick={clearAll}>
           <RotateCcw size={13} /> Clear all

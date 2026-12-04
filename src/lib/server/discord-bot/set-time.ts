@@ -74,6 +74,23 @@ export function setTimeProblem(match: SettableMatch | null): string | null {
   return null
 }
 
+/**
+ * Why this match can't be postponed (its time taken off, match kept), or null
+ * if it can. Anyone who can post in the thread may postpone; a player's
+ * postponement is flagged for staff review like a player's `/set-time`.
+ */
+export function postponeProblem(match: SettableMatch | null): string | null {
+  const problem = setTimeProblem(match)
+  if (problem) return problem
+  if (match!.status === 'live') {
+    return 'That match has started, so it can’t be postponed. Ask staff to edit it on the site.'
+  }
+  if (!match!.scheduled_at) {
+    return `**${match!.pairing}** has no time yet, so there’s nothing to postpone. Set one with \`/set-time\` once it’s agreed.`
+  }
+  return null
+}
+
 /** Save the time, then bring the rosters, the thread post and the Discord event up to date. */
 export async function setMatchTime(input: {
   matchId: string

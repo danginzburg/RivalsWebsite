@@ -5,6 +5,7 @@ vi.mock('$env/dynamic/private', () => ({ env: {} }))
 import {
   clearReview,
   matchCreatedMessage,
+  matchPostponedMessage,
   matchReviewButtonId,
   parseReviewButtonId,
   parseStreamLink,
@@ -38,6 +39,16 @@ describe('review buttons', () => {
     })
     expect(parseReviewButtonId(timeReviewButtonId('approve', ID, 1764374400, null))).toMatchObject({
       previousUnix: null,
+    })
+  })
+
+  it('round-trips a postponement (no new time) review id', () => {
+    expect(parseReviewButtonId(timeReviewButtonId('reject', ID, 0, 1764288000))).toEqual({
+      kind: 'time',
+      action: 'reject',
+      matchId: ID,
+      unix: 0,
+      previousUnix: 1764288000,
     })
   })
 
@@ -141,12 +152,12 @@ describe('messages', () => {
       bestOf: 3,
       matchId: ID,
       matchUrl: 'https://x/matches/1',
-      vetoUrl: 'https://x/matches/1/veto',
+      vetoUrl: 'https://x/matches/1#veto',
       unix: null,
       creatorId: '42',
       needsReview: true,
     })
-    expect(msg.content).toContain('https://x/matches/1/veto')
+    expect(msg.content).toContain('https://x/matches/1#veto')
     expect(msg.content).toContain('/set-time')
     expect(JSON.stringify(msg.components)).toContain(matchReviewButtonId('approve', ID))
     expect(msg.allowed_mentions.parse).toEqual([])
@@ -185,5 +196,36 @@ describe('messages', () => {
     })
     expect(moved.content).toContain('was <t:1764288000:F>')
     expect(JSON.stringify(moved.components)).toContain('Reject & revert')
+  })
+})
+
+describe('matchPostponedMessage', () => {
+  const base = {
+    pairing: 'Sentinels vs Cloud9',
+    matchId: ID,
+    previousUnix: 1764288000,
+    postponerId: '42',
+    reason: 'Roster issues',
+  }
+
+  it('posts staff postponements without review buttons', () => {
+    const msg = matchPostponedMessage({ ...base, review: false })
+    expect(msg.content).toContain('postponed by <@42>')
+    expect(msg.content).toContain('<t:1764288000:F>')
+    expect(msg.content).toContain('Reason: Roster issues')
+    expect(msg.content).toContain('/set-time')
+    expect(msg.components).toEqual([])
+  })
+
+  it('gives staff buttons to keep or undo a player’s postponement', () => {
+    const msg = matchPostponedMessage({ ...base, reason: '', review: true })
+    expect(msg.content).not.toContain('Reason:')
+    const ids = (
+      msg.components as Array<{ components: Array<{ custom_id: string }> }>
+    )[0]!.components.map((c) => parseReviewButtonId(c.custom_id))
+    expect(ids).toMatchObject([
+      { action: 'approve', unix: 0, previousUnix: 1764288000 },
+      { action: 'reject', unix: 0, previousUnix: 1764288000 },
+    ])
   })
 })

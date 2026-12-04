@@ -191,6 +191,9 @@ export class SignupsAdmin {
           currentRank: string | null
           currentSource: 'current' | 'last-act' | null
           currentAct: string | null
+          actPeakTier: string | null
+          actPeakRank: string | null
+          actPeakAct: string | null
           peakTier: string | null
           peakRank: string | null
           peakSeason: string | null
@@ -201,17 +204,17 @@ export class SignupsAdmin {
 
       if (result.altCheck) signup.alt_check = result.altCheck
 
-      if (!result.rank || (!result.rank.currentTier && !result.rank.peakTier)) {
+      if (!result.rank || (!result.rank.actPeakTier && !result.rank.peakTier)) {
         this.ui.success = `${result.account.name}#${result.account.tag} verified, but has no competitive rank since V26 Act 1.`
         return
       }
 
       const patch: Partial<SignupEditState> = {}
-      if (result.rank.currentRank) patch.currentRank = result.rank.currentRank
+      if (result.rank.actPeakRank) patch.currentRank = result.rank.actPeakRank
       if (result.rank.peakRank) patch.peakRank = result.rank.peakRank
 
       if (Object.keys(patch).length === 0) {
-        this.ui.success = `${result.account.name}#${result.account.tag} verified, but their tier (${result.rank.currentTier ?? 'unknown'}) does not map to a league rank.`
+        this.ui.success = `${result.account.name}#${result.account.tag} verified, but their tier (${result.rank.actPeakTier ?? 'unknown'}) does not map to a league rank.`
         return
       }
 
@@ -223,18 +226,20 @@ export class SignupsAdmin {
         method: 'PATCH',
         body: {
           id: signupId,
-          currentRank: result.rank.currentRank ?? signup.current_rank,
+          currentRank: result.rank.actPeakRank ?? signup.current_rank,
           peakRank: result.rank.peakRank ?? signup.peak_rank,
         },
         fallbackMessage: 'Ranks were found but could not be saved',
       })
       await Promise.all([this.loadSignups(), this.refreshPendingCounts()])
 
-      // Say when the current rank is a fallback rather than the live rank.
-      const currentNote =
-        result.rank.currentSource === 'last-act'
-          ? ` (unrated now, end of ${result.rank.currentAct})`
-          : ''
+      // The signup's current rank is the peak of the current act; say which
+      // act, and when it is a past act because the player is unrated now.
+      const currentNote = result.rank.actPeakAct
+        ? result.rank.currentSource === 'last-act'
+          ? ` (unrated now, peak of ${result.rank.actPeakAct})`
+          : ` (peak of ${result.rank.actPeakAct})`
+        : ''
       const peakNote = result.rank.peakSeason ? ` (${result.rank.peakSeason})` : ''
       const check = result.altCheck
       const altNote =
