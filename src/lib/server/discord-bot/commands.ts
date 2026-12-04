@@ -112,4 +112,20 @@ export const STREAM = {
   ],
 } as const
 
-export const COMMANDS = [CREATE_MATCH, SET_TIME, STREAM, LINK_MATCH]
+export const CANCEL_MATCH = {
+  name: 'cancel-match',
+  description: 'Cancel this thread’s match (players: out-of-group matches only)',
+  type: 1,
+  contexts: [0],
+  options: [
+    {
+      type: STRING_OPTION,
+      name: 'reason',
+      description: 'Why it’s called off, shown in the thread',
+      required: false,
+      max_length: 200,
+    },
+  ],
+} as const
+
+export const COMMANDS = [CREATE_MATCH, SET_TIME, STREAM, CANCEL_MATCH, LINK_MATCH]

@@ -1,6 +1,6 @@
 import { supabaseAdmin } from '$lib/supabase/admin'
 import { resolveTargetSeasonId } from '$lib/server/seasons/resolve'
-import { notifyMatchScheduled } from '$lib/server/notifications/events'
+import { notifyMatchCancelled, notifyMatchScheduled } from '$lib/server/notifications/events'
 import { removeMatchFromDiscord, syncMatchToDiscord } from '$lib/server/discord-events/sync'
 import { inBackground, postStreamSaved } from '$lib/server/discord/announce'
 import { linkThreadToMatch, saveCursor } from './thread-sync'
@@ -11,6 +11,7 @@ import {
   type DiscordReview,
   type StreamLink,
 } from './review'
+import type { CancellableMatch } from './cancel'
 
 /**
  * Thread-first scheduling, the database part: `/create-match`, the staff
@@ -266,4 +267,65 @@ export async function setThreadStream(
   }
   await syncMatchToDiscord(matchId, origin)
   inBackground('stream added', () => postStreamSaved(streamId))
+}
+
+/** What `/cancel-match` needs to decide whether this match can go. */
+export async function loadCancellableMatch(matchId: string): Promise<CancellableMatch | null> {
+  const [{ data }, { count }] = await Promise.all([
+    supabaseAdmin
+      .from('matches')
+      .select(
+        `id, status, approval_status, metadata, team_a_id, team_b_id,
+         team_a:teams!matches_team_a_id_fkey (name),
+         team_b:teams!matches_team_b_id_fkey (name)`
+      )
+      .eq('id', matchId)
+      .maybeSingle(),
+    supabaseAdmin
+      .from('match_maps')
+      .select('id', { count: 'exact', head: true })
+      .eq('match_id', matchId),
+  ])
+  if (!data) return null
+  const name = (rel: unknown) =>
+    (Array.isArray(rel) ? rel[0]?.name : (rel as { name?: string } | null)?.name) ?? 'TBD'
+  const metadata = data.metadata as Record<string, unknown> | null
+  return {
+    pairing: `${name(data.team_a)} vs ${name(data.team_b)}`,
+    status: (data.status as string | null) ?? null,
+    approval_status: (data.approval_status as string | null) ?? null,
+    outOfGroup: metadata?.out_of_group === true,
+    teamIds: [data.team_a_id, data.team_b_id].filter((id): id is string => Boolean(id)),
+    mapCount: count ?? 0,
+  }
+}
+
+/**
+ * Cancel a match from its thread, as the admin editor's Cancel does: the
+ * match stays on the site marked cancelled, the rosters hear about it, the
+ * Discord event goes and the thread closes on the next sync. Only an
+ * unplayed match gets here, so standings and stats have nothing to redo.
+ */
+export async function cancelThreadMatch(input: {
+  matchId: string
+  actorProfileId: string | null
+  reason: string
+  origin: string
+}): Promise<void> {
+  const { data } = await supabaseAdmin
+    .from('matches')
+    .select('metadata')
+    .eq('id', input.matchId)
+    .maybeSingle()
+  const metadata = { ...((data?.metadata as Record<string, unknown> | null) ?? {}) }
+  if (input.reason) metadata.cancel_reason = input.reason
+  metadata.cancelled_from = 'discord'
+  const { error } = await supabaseAdmin
+    .from('matches')
+    .update({ status: 'cancelled', discord_review: null, metadata })
+    .eq('id', input.matchId)
+  if (error) throw new Error(`Failed to cancel the match: ${error.message}`)
+
+  await notifyMatchCancelled(input.matchId, input.actorProfileId)
+  await syncMatchToDiscord(input.matchId, input.origin)
 }

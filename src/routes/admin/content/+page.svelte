@@ -27,6 +27,7 @@
     type FaqDocument,
     type RulebookDocument,
     type RulebookSection,
+    type RulebookSubsection,
     type SiteContentKey,
   } from '$lib/content/documents'
   import { FORMAT_HELP } from '$lib/content/format'
@@ -109,8 +110,22 @@
 
   function addSubsection(section: RulebookSection) {
     const key = newContentKey()
-    section.subsections.push({ key, anchor: '', title: '', body: '', hidden: false })
+    section.subsections.push({
+      key,
+      anchor: '',
+      title: '',
+      body: '',
+      hidden: false,
+      subsections: [],
+    })
     expanded[section.key] = true
+    expanded[key] = true
+  }
+
+  function addClause(sub: RulebookSubsection) {
+    const key = newContentKey()
+    sub.subsections.push({ key, anchor: '', title: '', body: '', hidden: false })
+    expanded[sub.key] = true
     expanded[key] = true
   }
 
@@ -440,6 +455,9 @@
                             <span class="ce-num">{i + 1}.{j + 1}</span>
                             <span class="ce-card-title">{sub.title || 'Untitled subsection'}</span>
                             {#if sub.hidden}<span class="ce-pill">Hidden</span>{/if}
+                            {#if sub.subsections.length > 0}
+                              <span class="ce-count">{sub.subsections.length} sub</span>
+                            {/if}
                           </button>
                           {@render controls(
                             section.subsections,
@@ -472,6 +490,68 @@
                                 'Subsection text…',
                                 4
                               )}
+                            </div>
+
+                            <div class="ce-subs">
+                              {#each sub.subsections as clause, k (clause.key)}
+                                {@const number = `${i + 1}.${j + 1}.${k + 1}`}
+                                <div
+                                  class="ce-card ce-card-sub"
+                                  class:ce-card-hidden={clause.hidden}
+                                >
+                                  <div class="ce-card-head">
+                                    <button
+                                      type="button"
+                                      class="ce-card-toggle"
+                                      onclick={() => toggle(clause.key)}
+                                    >
+                                      {#if expanded[clause.key]}<ChevronDown
+                                          size={14}
+                                        />{:else}<ChevronRight size={14} />{/if}
+                                      <span class="ce-num">{number}</span>
+                                      <span class="ce-card-title"
+                                        >{clause.title || 'Untitled rule'}</span
+                                      >
+                                      {#if clause.hidden}<span class="ce-pill">Hidden</span>{/if}
+                                    </button>
+                                    {@render controls(sub.subsections, k, clause, `rule ${number}`)}
+                                  </div>
+                                  {#if expanded[clause.key]}
+                                    <div class="ce-card-body">
+                                      <div class="admin-grid-2">
+                                        <label class="space-y-1">
+                                          <span class="admin-label">Title</span>
+                                          <input class="admin-input" bind:value={clause.title} />
+                                        </label>
+                                        <label class="space-y-1">
+                                          <span class="admin-label">Link anchor</span>
+                                          <input
+                                            class="admin-input"
+                                            bind:value={clause.anchor}
+                                            placeholder={slugify(clause.title) || 'auto from title'}
+                                          />
+                                        </label>
+                                      </div>
+                                      <div class="space-y-1">
+                                        <span class="admin-label">Body</span>
+                                        {@render bodyField(
+                                          clause.body,
+                                          (v) => (clause.body = v),
+                                          'Rule text…',
+                                          3
+                                        )}
+                                      </div>
+                                    </div>
+                                  {/if}
+                                </div>
+                              {/each}
+                              <button
+                                type="button"
+                                class="admin-btn admin-btn-sm admin-btn-neutral"
+                                onclick={() => addClause(sub)}
+                              >
+                                <Plus size={14} /> Add rule {i + 1}.{j + 1}.x
+                              </button>
                             </div>
                           </div>
                         {/if}

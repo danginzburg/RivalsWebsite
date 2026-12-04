@@ -1,7 +1,9 @@
 import { supabaseAdmin } from '$lib/supabase/admin'
+import { TtlCache } from '$lib/server/cache'
 import { loadActiveSeasonTeams, siteOrigin } from '$lib/server/discord-events/sync'
 import { matchUrl, parseMatchTitle } from '$lib/server/discord-events/plan'
-import { CREATE_MATCH, LINK_MATCH, SET_TIME, STREAM } from './commands'
+import { CANCEL_MATCH, CREATE_MATCH, LINK_MATCH, SET_TIME, STREAM } from './commands'
+import { cancelMatchProblem, matchCancelledMessage } from './cancel'
 import { editOriginalResponse } from '$lib/server/discord-events/api'
 import { inBackground } from '$lib/server/discord/announce'
 import { profileForDiscordUser } from '$lib/server/discord-events/sync'
@@ -54,8 +56,10 @@ import {
   type CreatorTeam,
 } from './review'
 import {
+  cancelThreadMatch,
   createThreadMatch,
   flagTimeForReview,
+  loadCancellableMatch,
   loadReview,
   loadRosteredTeams,
   loadSeasonTeam,
@@ -130,10 +134,22 @@ export function linkMatchChannelProblem(
   return null
 }
 
+/**
+ * The active season's teams, cached briefly: autocomplete asks on every
+ * keystroke, and each answer has to reach Discord within 3 seconds.
+ */
+const teamsCache = new TtlCache<Awaited<ReturnType<typeof loadActiveSeasonTeams>>>({
+  ttlMs: 30_000,
+  maxEntries: 1,
+})
+function activeSeasonTeams() {
+  return teamsCache.wrap('teams', loadActiveSeasonTeams)
+}
+
 /** Put matches the thread's title names first, so the right one is at the top. */
 async function orderForThread(matches: ThreadMatch[], threadName: string | undefined) {
   if (!threadName) return matches
-  const pair = parseMatchTitle(threadName, await loadActiveSeasonTeams())
+  const pair = parseMatchTitle(threadName, await activeSeasonTeams())
   if (!pair) return matches
   const ids = new Set([pair[0].id, pair[1].id])
   const named = (m: ThreadMatch) =>
@@ -144,7 +160,9 @@ async function orderForThread(matches: ThreadMatch[], threadName: string | undef
 async function autocompleteLinkMatch(interaction: Interaction): Promise<InteractionResponse> {
   const focused = interaction.data?.options?.find((o) => o.focused)
   const query = typeof focused?.value === 'string' ? focused.value : ''
-  const matches = await orderForThread(await loadOpenMatches(), interaction.channel?.name)
+  // Warm the team list alongside the match list instead of after it.
+  const [open] = await Promise.all([loadOpenMatches(), activeSeasonTeams()])
+  const matches = await orderForThread(open, interaction.channel?.name)
   const choices = filterMatchChoices(matches, query)
     .slice(0, 25)
     .map((m) => ({ name: matchChoiceLabel(m), value: m.id }))
@@ -269,7 +287,7 @@ async function resolveTeamOption(value: string): Promise<CreatorTeam | null> {
   if (!value) return null
   if (UUID_RE.test(value)) return loadSeasonTeam(value)
   const wanted = loose(value)
-  const teams = await loadActiveSeasonTeams()
+  const teams = await activeSeasonTeams()
   const found = teams.find((t) => loose(t.name) === wanted || (t.tag && loose(t.tag) === wanted))
   return found ? { id: found.id, name: found.name } : null
 }
@@ -279,7 +297,7 @@ async function autocompleteCreateMatch(interaction: Interaction): Promise<Intera
   if (name === 'date' || name === 'time') return autocompleteSetTime(interaction)
   const { typed } = focusedOption(interaction)
   const words = typed.toLowerCase().split(/\s+/).filter(Boolean)
-  const teams = await loadActiveSeasonTeams()
+  const teams = await activeSeasonTeams()
   const choices = teams
     .filter((t) => {
       const text = `${t.name} ${t.tag ?? ''}`.toLowerCase()
@@ -308,26 +326,27 @@ async function runCreateMatch(
   const threadId = interaction.channel!.id
   const origin = siteOrigin(requestOrigin)
 
-  const linkedId = await matchForThread(threadId)
-  if (linkedId) {
-    const linked = await loadThreadMatchState(linkedId)
-    if (linked && (linked.status === 'scheduled' || linked.status === 'live')) {
-      return reply(
-        `This thread is already for **${linked.pairing}**: ${matchUrl(origin, linked.id)}\n` +
-          'Use `/set-time` to change its time. Staff can point the thread elsewhere with `/link-match`.',
-        true
-      )
-    }
-  }
-
   const teamValue = optionValue(interaction, 'team')
   const userId = interaction.member?.user?.id ?? null
-  // Independent lookups, side by side: Discord wants an answer within 3 seconds.
-  const [opponent, team, profileId] = await Promise.all([
+  // Independent lookups, side by side: Discord wants an answer within 3 seconds,
+  // so the reply waits on two rounds of queries, not one after another.
+  const [linkedId, opponent, team, profileId] = await Promise.all([
+    matchForThread(threadId),
     resolveTeamOption(optionValue(interaction, 'opponent')),
     teamValue ? resolveTeamOption(teamValue) : Promise.resolve(null),
     profileForDiscordUser(userId),
   ])
+  const [linked, ownTeams] = await Promise.all([
+    linkedId ? loadThreadMatchState(linkedId) : Promise.resolve(null),
+    loadRosteredTeams(profileId),
+  ])
+  if (linked && (linked.status === 'scheduled' || linked.status === 'live')) {
+    return reply(
+      `This thread is already for **${linked.pairing}**: ${matchUrl(origin, linked.id)}\n` +
+        'Use `/set-time` to change its time. Staff can point the thread elsewhere with `/link-match`.',
+      true
+    )
+  }
   if (!opponent) return reply('Pick the opponent from the list as you type.', true)
   if (teamValue && !team) return reply('Pick your team from the list as you type.', true)
 
@@ -347,7 +366,7 @@ async function runCreateMatch(
   const isStaff = canSetMatchTime(interaction.member)
   const picked = pickMatchTeams({
     isStaff,
-    ownTeams: await loadRosteredTeams(profileId),
+    ownTeams,
     team,
     opponent,
   })
@@ -426,6 +445,59 @@ async function runStream(
       console.error('stream failed:', err)
       body = {
         content: 'Something went wrong saving the stream. Try again in a minute.',
+        allowed_mentions: { parse: [] },
+      }
+    }
+    await editOriginalResponse(appId, token, body)
+  })
+  return { type: Response.DeferredMessage }
+}
+
+/**
+ * `/cancel-match` in a linked thread. Staff cancel any unplayed match; a
+ * player only an out-of-group match their team is in. See ./cancel.ts.
+ */
+async function runCancelMatch(
+  interaction: Interaction,
+  requestOrigin: string
+): Promise<InteractionResponse> {
+  const problem = linkMatchChannelProblem(interaction.channel, schedulingForumId(), 'cancel-match')
+  if (problem) return reply(problem, true)
+  const matchId = await matchForThread(interaction.channel!.id)
+  if (!matchId) return reply('This thread has no match to cancel.', true)
+
+  const userId = interaction.member?.user?.id ?? null
+  const isStaff = canSetMatchTime(interaction.member)
+  const [match, profileId] = await Promise.all([
+    loadCancellableMatch(matchId),
+    profileForDiscordUser(userId),
+  ])
+  const ownTeams = isStaff ? [] : await loadRosteredTeams(profileId)
+  const refusal = cancelMatchProblem({
+    match,
+    isStaff,
+    ownTeamIds: ownTeams.map((t) => t.id),
+  })
+  if (refusal) return reply(refusal, true)
+
+  const { application_id: appId, token } = interaction
+  if (!appId || !token) return reply('Discord sent an incomplete request. Try again.', true)
+  const origin = siteOrigin(requestOrigin)
+  const reason = optionValue(interaction, 'reason').slice(0, 200)
+  inBackground('cancel match', async () => {
+    let body: unknown
+    try {
+      await cancelThreadMatch({ matchId, actorProfileId: profileId, reason, origin })
+      body = matchCancelledMessage({
+        pairing: match!.pairing,
+        cancellerId: userId,
+        reason,
+        matchUrl: matchUrl(origin, matchId),
+      })
+    } catch (err) {
+      console.error('cancel-match failed:', err)
+      body = {
+        content: 'Something went wrong cancelling the match. Try again in a minute.',
         allowed_mentions: { parse: [] },
       }
     }
@@ -729,6 +801,9 @@ export async function handleInteraction(
     if (interaction.type === InteractionType.Command) {
       return runCreateMatch(interaction, requestOrigin)
     }
+  }
+  if (command === CANCEL_MATCH.name && interaction.type === InteractionType.Command) {
+    return runCancelMatch(interaction, requestOrigin)
   }
   if (command === STREAM.name && interaction.type === InteractionType.Command) {
     return runStream(interaction, requestOrigin)

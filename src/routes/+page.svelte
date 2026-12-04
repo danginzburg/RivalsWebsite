@@ -7,10 +7,19 @@
   import MatchCard from '$lib/components/MatchCard.svelte'
   import RecentActivity from '$lib/components/RecentActivity.svelte'
   import DiscordIcon from '$lib/components/icons/DiscordIcon.svelte'
+  import { externalEvents } from '$lib/stores/external-events.svelte'
 
   let { data }: PageProps = $props()
 
   const seeds = $derived((data.seeds ?? {}) as Record<string, number>)
+
+  /** External events (Shitter League) only show when the visitor opts in. */
+  const upcoming = $derived(
+    externalEvents.show && data.upcomingAll ? data.upcomingAll : data.upcoming
+  )
+  const recentResults = $derived(
+    externalEvents.show && data.recentResultsAll ? data.recentResultsAll : data.recentResults
+  )
 
   /**
    * A match that has reached its start time still reads as "scheduled" until
@@ -28,21 +37,21 @@
     return match.scheduled_at != null && Date.parse(match.scheduled_at) <= now
   }
 
-  const liveMatch = $derived(data.upcoming.find(isLive) ?? null)
-  const nextMatch = $derived(data.upcoming.find((m) => !isLive(m)) ?? null)
+  const liveMatch = $derived(upcoming.find(isLive) ?? null)
+  const nextMatch = $derived(upcoming.find((m) => !isLive(m)) ?? null)
 
   /** Below this many upcoming matches, recent results fill out the column. */
   const MIN_UPCOMING = 3
 
   /** Live first, then the soonest few. The hero already features one of them. */
   const upNext = $derived(
-    [...data.upcoming.filter(isLive), ...data.upcoming.filter((m) => !isLive(m))].slice(0, 5)
+    [...upcoming.filter(isLive), ...upcoming.filter((m) => !isLive(m))].slice(0, 5)
   )
   const showResults = $derived(upNext.length < MIN_UPCOMING)
 </script>
 
 <svelte:head>
-  <title>TC Rivals</title>
+  <title>Rivals</title>
 </svelte:head>
 
 <PageContainer>
@@ -62,7 +71,7 @@
       hasActivePickem={data.hasActivePickem ?? false}
       {liveMatch}
       {nextMatch}
-      latestResult={data.recentResults[0] ?? null}
+      latestResult={recentResults[0] ?? null}
       {seeds}
       logos={data.heroLogos}
       stats={data.stats}
@@ -86,12 +95,12 @@
           </div>
         {/if}
 
-        {#if showResults && data.recentResults.length > 0}
+        {#if showResults && recentResults.length > 0}
           {#if upNext.length > 0}
             <h3 class="section-subhead">Latest results</h3>
           {/if}
           <div class="match-list">
-            {#each data.recentResults as match (match.id)}
+            {#each recentResults as match (match.id)}
               <MatchCard {match} {seeds} />
             {/each}
           </div>

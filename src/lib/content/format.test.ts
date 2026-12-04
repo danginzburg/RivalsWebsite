@@ -58,6 +58,22 @@ describe('normalizeRulebook', () => {
     expect(doc.sections.every((s) => s.key.length > 0)).toBe(true)
   })
 
+  it('keeps a third level of rules and gives them anchors', () => {
+    const doc = normalizeRulebook({
+      sections: [
+        {
+          title: 'Teams',
+          subsections: [{ title: 'Penalties', subsections: [{ title: 'Disqualification' }] }],
+        },
+      ],
+    })
+    const clause = doc.sections[0].subsections[0].subsections[0]
+    expect(clause).toMatchObject({ title: 'Disqualification', anchor: 'disqualification' })
+    // Old saves have no third level; it reads as an empty list.
+    const old = normalizeRulebook({ sections: [{ title: 'A', subsections: [{ title: 'B' }] }] })
+    expect(old.sections[0].subsections[0].subsections).toEqual([])
+  })
+
   it('survives garbage input', () => {
     expect(normalizeRulebook(null)).toEqual({ published: false, intro: '', sections: [] })
     expect(normalizeFaq('nope')).toEqual({ published: false, intro: '', categories: [] })

@@ -49,7 +49,7 @@ function weekStart(ms: number): number {
 
 export function weeklyRanks(
   teamId: string,
-  teams: Array<{ id: string; name: string }>,
+  teams: Array<{ id: string; name: string; group?: string | null }>,
   matches: DatedStandingsMatch[],
   adjustments: StandingsAdjustment[],
   scoring: ScoringOptions,
@@ -96,7 +96,7 @@ export function weeklyRanks(
  * this against a week earlier to show who moved.
  */
 export function ranksAsOf(
-  teams: Array<{ id: string; name: string }>,
+  teams: Array<{ id: string; name: string; group?: string | null }>,
   matches: DatedStandingsMatch[],
   adjustments: StandingsAdjustment[],
   scoring: ScoringOptions,

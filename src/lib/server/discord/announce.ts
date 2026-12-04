@@ -51,7 +51,9 @@ import {
   type UpsertMode,
 } from './posts'
 import { discordConfig, sendDirectMessage } from '$lib/server/discord-events/api'
-import type { WebhookPayload } from './webhook'
+import { executeWebhook, type WebhookPayload } from './webhook'
+import { changelogPayloads, diffSiteContent } from './changelog'
+import type { SiteContentDocuments, SiteContentKey } from '$lib/content/documents'
 
 /*
  * Automatic Discord posts for site events.
@@ -677,6 +679,7 @@ export async function postWeeklyStandings(weekKey: string, now: number = Date.no
       mapLosses: stats.map_losses,
       roundDiff: stats.round_diff,
       move: prev && prev.played > 0 ? prev.rank - stats.rank! : null,
+      group: r.group,
     }
   })
 
@@ -719,5 +722,29 @@ export async function postAdminAlert(itemId: string, alert: AdminAlert) {
   }
   await post('admin', `admin_${alert.kind}`, itemId, adminAlertPayload(alert, siteUrl()), {
     mode: 'once',
+  })
+}
+
+// ── #rivals-changelog ───────────────────────────────────────────────────────
+
+/**
+ * Posts what changed in the public rulebook or FAQ after an admin saves it.
+ * Silent until the document is published, and for saves that change only
+ * hidden drafts. Each save is a new post (a changelog keeps its history).
+ */
+export function announceSiteContentChanges<K extends SiteContentKey>(
+  key: K,
+  before: SiteContentDocuments[K] | null,
+  after: SiteContentDocuments[K]
+): void {
+  const url = webhookUrlFor('changelog')
+  if (!url) return
+  const payloads = changelogPayloads(key, diffSiteContent(key, before, after), siteUrl())
+  if (payloads.length === 0) return
+  inBackground(`${key} changelog`, async () => {
+    // In order: a failed part stops the rest so the post never reads out of sequence.
+    for (const payload of payloads) {
+      if (!(await executeWebhook(url, payload, webhookOptions()))) break
+    }
   })
 }

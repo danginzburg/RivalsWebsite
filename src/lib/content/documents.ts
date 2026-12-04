@@ -11,7 +11,8 @@
 import { FAQ_CONTENT } from './faq'
 import { RULEBOOK_SECTIONS, RULEBOOK_UPDATED } from './rulebook'
 
-export type RulebookSubsection = {
+/** One numbered rule at any level: 6, 6.2 or 6.2.1. */
+export type RulebookItem = {
   /** Stable identity for editing and keyed lists; never shown. */
   key: string
   /** URL anchor. Derived from the title when left blank. */
@@ -21,7 +22,16 @@ export type RulebookSubsection = {
   hidden: boolean
 }
 
-export type RulebookSection = RulebookSubsection & {
+/** Third level (6.2.1): the deepest; it has no children. */
+export type RulebookClause = RulebookItem
+
+/** Second level (6.2). */
+export type RulebookSubsection = RulebookItem & {
+  subsections: RulebookClause[]
+}
+
+/** Top level (6). */
+export type RulebookSection = RulebookItem & {
   subsections: RulebookSubsection[]
 }
 
@@ -116,7 +126,7 @@ function key(value: unknown): string {
 /** Gives every anchor a usable, unique slug so the table of contents never collides. */
 function assignAnchors(sections: RulebookSection[]) {
   const used = new Set<string>()
-  const claim = (item: RulebookSubsection, fallback: string) => {
+  const claim = (item: RulebookItem, fallback: string) => {
     const base = slugify(item.anchor) || slugify(item.title) || fallback
     let anchor = base
     for (let n = 2; used.has(anchor); n++) anchor = `${base}-${n}`
@@ -125,11 +135,14 @@ function assignAnchors(sections: RulebookSection[]) {
   }
   sections.forEach((section, i) => {
     claim(section, `section-${i + 1}`)
-    section.subsections.forEach((sub, j) => claim(sub, `section-${i + 1}-${j + 1}`))
+    section.subsections.forEach((sub, j) => {
+      claim(sub, `section-${i + 1}-${j + 1}`)
+      sub.subsections.forEach((clause, k) => claim(clause, `section-${i + 1}-${j + 1}-${k + 1}`))
+    })
   })
 }
 
-function normalizeSubsection(raw: unknown): RulebookSubsection {
+function normalizeItem(raw: unknown): RulebookItem {
   const r = record(raw)
   return {
     key: key(r.key),
@@ -140,10 +153,14 @@ function normalizeSubsection(raw: unknown): RulebookSubsection {
   }
 }
 
+function normalizeSubsection(raw: unknown): RulebookSubsection {
+  return { ...normalizeItem(raw), subsections: list(record(raw).subsections).map(normalizeItem) }
+}
+
 export function normalizeRulebook(raw: unknown): RulebookDocument {
   const r = record(raw)
   const sections = list(r.sections).map((s) => ({
-    ...normalizeSubsection(s),
+    ...normalizeItem(s),
     subsections: list(record(s).subsections).map(normalizeSubsection),
   }))
   assignAnchors(sections)
@@ -187,6 +204,9 @@ export function validateSiteContent<K extends SiteContentKey>(
       if (!section.title) problems.push(`Section ${i + 1} needs a title.`)
       section.subsections.forEach((sub, j) => {
         if (!sub.title) problems.push(`Section ${i + 1}.${j + 1} needs a title.`)
+        sub.subsections.forEach((clause, k) => {
+          if (!clause.title) problems.push(`Section ${i + 1}.${j + 1}.${k + 1} needs a title.`)
+        })
       })
     })
   } else {

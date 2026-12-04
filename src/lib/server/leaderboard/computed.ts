@@ -11,6 +11,7 @@ import {
   type StandingsAdjustment,
   type StandingsMatch,
 } from '$lib/server/leaderboard/compute'
+import { groupOrder, seasonGroupNames, teamGroup } from '$lib/seasons/groups'
 
 /**
  * Standings calculated from imported matches, materialized as a regular
@@ -42,7 +43,11 @@ type MatchRow = {
 
 export type SeasonStandings = {
   seasonId: string
-  rows: Array<ComputedStandingsRow & { team_name: string; team_tag: string | null }>
+  rows: Array<
+    ComputedStandingsRow & { team_name: string; team_tag: string | null; group: string | null }
+  >
+  /** The season's group names in order; empty for a single table. */
+  groups: string[]
   /** Matches that fed the table (regular season and unfiled). */
   matchCount: number
   /** Regular-season matches left out as out-of-group games. */
@@ -76,10 +81,10 @@ async function findComputedBatch(seasonId: string) {
 /** The calculation for one season, without writing anything. */
 export async function calculateSeasonStandings(seasonId: string): Promise<SeasonStandings> {
   const [seasonRes, teamsRes, matchesRes, adjRes, batch] = await Promise.all([
-    supabaseAdmin.from('seasons').select('kind').eq('id', seasonId).maybeSingle(),
+    supabaseAdmin.from('seasons').select('kind, metadata').eq('id', seasonId).maybeSingle(),
     supabaseAdmin
       .from('teams')
-      .select('id, name, tag, status')
+      .select('id, name, tag, status, metadata')
       .eq('season_id', seasonId)
       .eq('approval_status', 'approved'),
     supabaseAdmin
@@ -107,10 +112,16 @@ export async function calculateSeasonStandings(seasonId: string): Promise<Season
     throw new Error(`Failed to load adjustments: ${adjRes.error.message}`)
   }
 
-  const allTeams = (teamsRes.data ?? []) as Array<
-    TeamRow & { tag: string | null; status: string | null }
-  >
-  const teams = allTeams.filter((t) => t.status !== 'disbanded')
+  const groups = seasonGroupNames(seasonRes.data?.metadata)
+  const allTeams = (
+    (teamsRes.data ?? []) as Array<
+      TeamRow & { tag: string | null; status: string | null; metadata: unknown }
+    >
+  ).map((t) => ({ ...t, group: teamGroup(t.metadata, groups) }))
+  // Group order decides the order the tables come back in.
+  const teams = allTeams
+    .filter((t) => t.status !== 'disbanded')
+    .sort((a, b) => groupOrder(a.group, groups) - groupOrder(b.group, groups))
   const awardPoints = seasonRes.data?.kind === 'external'
   const matches: StandingsMatch[] = ((matchesRes.data ?? []) as MatchRow[]).map((m) => ({
     id: m.id,
@@ -132,11 +143,13 @@ export async function calculateSeasonStandings(seasonId: string): Promise<Season
     ...row,
     team_name: byId.get(row.team_id)?.name ?? 'Unknown team',
     team_tag: byId.get(row.team_id)?.tag ?? null,
+    group: byId.get(row.team_id)?.group ?? null,
   }))
 
   return {
     seasonId,
     rows,
+    groups,
     matchCount: matches.filter((m) => countsTowardStandings(m.stage) && !m.out_of_group).length,
     outOfGroupCount: matches.filter((m) => countsTowardStandings(m.stage) && m.out_of_group).length,
     awardPoints,
@@ -245,6 +258,7 @@ export async function publishSeasonStandings(
         import_batch_id: batchId,
         metadata: {
           source: COMPUTED_SOURCE,
+          group: row.group,
           auto: row.auto,
           adjusted: Boolean(row.adjustment),
         },

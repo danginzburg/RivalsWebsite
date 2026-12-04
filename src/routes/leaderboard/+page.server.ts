@@ -68,6 +68,7 @@ export const load = async ({ locals }: { locals: App.Locals }) => {
   return {
     meta,
     rows: standings.rows,
+    groups: standings.groups,
     seeds: standings.seeds,
     batch: standings.batch,
     season: standings.season,

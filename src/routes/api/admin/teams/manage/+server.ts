@@ -5,6 +5,7 @@ import { logAdminAction } from '$lib/server/audit/admin-actions'
 import { resolveRosterIdentity, resolveRosterIdentityByPuuid } from '$lib/server/teams/membership'
 import { createNotification } from '$lib/server/notifications'
 import { invalidateFinalPlacements } from '$lib/server/seasons/finalPlacementsCache'
+import { refreshStandingsForSeason } from '$lib/server/leaderboard/computed'
 
 function normalizeOptional(value: unknown): string | null {
   if (typeof value !== 'string') return null
@@ -238,13 +239,14 @@ export const DELETE: RequestHandler = async ({ locals, request }) => {
 
   const { data: existingTeam, error: existingTeamError } = await supabaseAdmin
     .from('teams')
-    .select('id, name, approval_status, status')
+    .select('id, name, approval_status, status, season_id')
     .eq('id', teamId)
     .single()
 
   if (existingTeamError || !existingTeam) {
     throw error(404, 'Team not found')
   }
+  const teamSeasonId = existingTeam.season_id as string | null
 
   if (disbandOnly) {
     const { error: disbandError } = await supabaseAdmin
@@ -255,8 +257,10 @@ export const DELETE: RequestHandler = async ({ locals, request }) => {
     if (disbandError) {
       throw error(500, 'Failed to disband team')
     }
-    // Disbanded teams drop out of season finishes.
+    // Disbanded teams drop out of season finishes and the calculated standings,
+    // which are a stored snapshot that only rebuilds when asked to.
     invalidateFinalPlacements()
+    await refreshStandingsForSeason(teamSeasonId, adminProfile.id)
 
     await supabaseAdmin
       .from('team_memberships')
@@ -293,6 +297,7 @@ export const DELETE: RequestHandler = async ({ locals, request }) => {
     throw error(500, 'Failed to remove team')
   }
   invalidateFinalPlacements()
+  await refreshStandingsForSeason(teamSeasonId, adminProfile.id)
 
   await supabaseAdmin
     .from('team_memberships')

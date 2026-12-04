@@ -193,3 +193,38 @@ describe('computeStandings', () => {
     expect(rows.map((r) => r.team_id)).toEqual(['b', 'a', 'c'])
   })
 })
+
+describe('groups', () => {
+  const grouped = [
+    { id: 'a', name: 'Alpha', group: 'Group A' },
+    { id: 'b', name: 'Bravo', group: 'Group A' },
+    { id: 'c', name: 'Charlie', group: 'Group B' },
+    { id: 'd', name: 'Delta', group: 'Group B' },
+  ]
+
+  it('rank each group on its own, group by group', () => {
+    const rows = computeStandings(
+      grouped,
+      [
+        match({ team_a_id: 'b', team_b_id: 'a', winner_team_id: 'b' }),
+        match({ team_a_id: 'c', team_b_id: 'd', winner_team_id: 'c' }),
+      ],
+      []
+    )
+    expect(rows.map((r) => [r.team_id, r.rank])).toEqual([
+      ['b', 1],
+      ['a', 2],
+      ['c', 1],
+      ['d', 2],
+    ])
+  })
+
+  it('pin a rank within the team’s own group', () => {
+    const rows = computeStandings(
+      grouped,
+      [match({ team_a_id: 'c', team_b_id: 'd', winner_team_id: 'c' })],
+      [adjustment('d', { rank_override: 1 })]
+    )
+    expect(rows.filter((r) => r.rank === 1).map((r) => r.team_id)).toEqual(['a', 'd'])
+  })
+})

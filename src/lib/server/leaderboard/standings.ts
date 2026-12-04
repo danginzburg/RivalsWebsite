@@ -10,6 +10,7 @@ import {
   sanitizeStandingsConfig,
   type StandingsConfig,
 } from '$lib/seasons/standingsZones'
+import { groupOrder, seasonGroupNames, teamGroup } from '$lib/seasons/groups'
 
 type EntryRow = {
   team_id: string
@@ -33,6 +34,8 @@ export type StandingsRow = {
   org: string | null
   /** Folded during the season; listed, but never ranked. */
   disbanded: boolean
+  /** The team's regular-season group; null when the season has none. */
+  group: string | null
   /** Null when the team has no entry in the current standings. */
   stats: {
     /** Null before the season's first import, when nothing is ranked yet. */
@@ -153,6 +156,7 @@ export async function loadStandings(seasonCode?: string) {
   if (!activeSeasonId) {
     return {
       rows: [] as StandingsRow[],
+      groups: [] as string[],
       seeds: {} as SeedMap,
       season: null,
       batch: null,
@@ -165,6 +169,7 @@ export async function loadStandings(seasonCode?: string) {
   const zones = sanitizeStandingsConfig(
     (activeSeason?.metadata as Record<string, unknown> | null)?.standings
   )
+  const seasonGroups = seasonGroupNames(activeSeason?.metadata)
 
   // The batch, the team directory and the bracket seeds are independent of one
   // another; only the entries query needs to wait on them.
@@ -211,6 +216,7 @@ export async function loadStandings(seasonCode?: string) {
         ? String((team.metadata as Record<string, unknown>).org)
         : null,
       disbanded,
+      group: teamGroup(team.metadata, seasonGroups),
       stats: entry
         ? {
             rank: safeNumber(entry.rank),
@@ -236,16 +242,36 @@ export async function loadStandings(seasonCode?: string) {
     }
   })
 
-  // Ranked teams first in rank order, then unranked alphabetically.
+  // Group by group, then ranked teams in rank order, then unranked alphabetically.
   rows.sort((a, b) => {
+    const ag = groupOrder(a.group, seasonGroups)
+    const bg = groupOrder(b.group, seasonGroups)
+    if (ag !== bg) return ag - bg
     const ar = a.stats?.rank || Number.MAX_SAFE_INTEGER
     const br = b.stats?.rank || Number.MAX_SAFE_INTEGER
     if (ar !== br) return ar - br
     return a.name.localeCompare(b.name)
   })
 
+  // Ranks restart in each group. Calculated standings already store them that
+  // way; a CSV import (or a table published before the groups were set) ranks
+  // the whole season, so the stored order is renumbered within each group.
+  if (seasonGroups.length > 0) {
+    const next = new Map<string | null, number>()
+    for (const row of rows) {
+      if (row.stats?.rank == null) continue
+      const rank = (next.get(row.group) ?? 0) + 1
+      next.set(row.group, rank)
+      row.stats.rank = rank
+    }
+  }
+
+  // Only groups that have teams get a table; ungrouped teams get one last.
+  const groups = seasonGroups.filter((g) => rows.some((r) => r.group === g))
+
   return {
     rows,
+    groups,
     seeds,
     zones,
     bracket,

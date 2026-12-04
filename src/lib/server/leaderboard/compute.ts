@@ -210,9 +210,14 @@ function compareLines(
  * Pinned teams take their `rank_override` slot (clamped to the table size;
  * when two pin the same slot the better record keeps it and the other moves
  * down); everyone else fills the remaining slots in sort order.
+ *
+ * A season split into groups ranks each group on its own (see
+ * `$lib/seasons/groups`): ranks restart at 1 in every group, and a pinned rank
+ * is a slot in the team's own group. Rows come back group by group, in order of
+ * each group's first team in `teams`.
  */
 export function computeStandings(
-  teams: Array<{ id: string; name: string }>,
+  teams: Array<{ id: string; name: string; group?: string | null }>,
   matches: StandingsMatch[],
   adjustments: StandingsAdjustment[],
   scoring: ScoringOptions = { awardPoints: true }
@@ -233,6 +238,21 @@ export function computeStandings(
   })
   entries.sort((a, b) => compareLines(a, b, scoring))
 
+  const byGroup = new Map<string, typeof entries>()
+  for (const team of teams) byGroup.set(team.group ?? '', [])
+  for (const entry of entries) byGroup.get(entry.team.group ?? '')!.push(entry)
+  return [...byGroup.values()].flatMap((group) => rankTable(group))
+}
+
+/** Assign ranks 1..n to entries already in sort order, honouring pins. */
+function rankTable<
+  E extends {
+    team: { id: string }
+    auto: StandingsLine
+    line: StandingsLine
+    adjustment: StandingsAdjustment | null
+  },
+>(entries: E[]): ComputedStandingsRow[] {
   const size = entries.length
   const slots: Array<(typeof entries)[number] | null> = new Array(size).fill(null)
   const pinned = entries.filter((e) => e.adjustment?.rank_override)
