@@ -341,10 +341,7 @@ export function filterMatchChoices(matches: ThreadMatch[], query: string): Threa
 }
 
 // ---------------------------------------------------------------------------
-// Threads the bot opens itself
-
-/** How far ahead of its start time a match's thread is opened. */
-export const THREAD_LEAD_MS = 7 * 24 * 60 * 60 * 1000
+// Thread messages and the match a thread follows
 
 /** How long a deleted match's thread waits for a replacement before it closes. */
 export const ORPHAN_GRACE_MS = 14 * 24 * 60 * 60 * 1000
@@ -354,9 +351,6 @@ export type PingTeam = { id: string; name: string; discord_role_id?: string | nu
 
 export type NewThreadMatch = ThreadMatch & {
   best_of?: number | null
-  created_at?: string | null
-  /** Free text from the admin match editor, such as "Week 3". */
-  designation?: string | null
   team_a: PingTeam | null
   team_b: PingTeam | null
 }
@@ -365,78 +359,6 @@ export type NewThreadMatch = ThreadMatch & {
 export function threadTitle(match: Pick<ThreadMatch, 'team_a' | 'team_b'>): string {
   const title = `${match.team_a?.name ?? 'TBD'} vs ${match.team_b?.name ?? 'TBD'}`
   return title.length <= 100 ? title : `${title.slice(0, 99)}…`
-}
-
-/**
- * Whether it's time to open a match's thread: an open match between two real
- * teams that starts within a week. A match with no time yet opens when its
- * week starts (`weekOpensAt`), or straight away when its week isn't known,
- * since agreeing the time is what the thread is for.
- */
-export function shouldOpenThread(
-  match: ThreadMatch,
-  now: Date,
-  weekOpens: Date | null = null
-): boolean {
-  if (!OPEN_STATUSES.has(match.status ?? '')) return false
-  if (!match.team_a || !match.team_b || match.team_a.id === match.team_b.id) return false
-  if (!match.scheduled_at) return !weekOpens || now.getTime() >= weekOpens.getTime()
-  const at = new Date(match.scheduled_at).getTime()
-  const stale = now.getTime() - 24 * 60 * 60 * 1000
-  return at >= stale && at <= now.getTime() + THREAD_LEAD_MS
-}
-
-/** "Week 3", "wk 3", "W3": the regular-season week a designation names. */
-export function designationWeek(designation: string | null | undefined): number | null {
-  const found = /\b(?:week|wk|w)\s*(\d{1,2})\b/i.exec(designation ?? '')
-  const week = found ? Number(found[1]) : NaN
-  return Number.isInteger(week) && week >= 1 ? week : null
-}
-
-/**
- * The first day of regular-season week `week`, as `YYYY-MM-DD`. Week 1 starts
- * on the stage's start date; each week closes on `weekEndDay` (0 = Sunday),
- * the same count as `regularSeasonWeek` in $lib/seasons/schedule.
- */
-export function weekStartDate(startsOn: string, weekEndDay: number, week: number): string {
-  if (week <= 1) return startsOn
-  const start = Date.parse(`${startsOn}T00:00:00Z`)
-  const toFirstEnd = (weekEndDay - new Date(start).getUTCDay() + 7) % 7
-  const day = start + (toFirstEnd + 1 + 7 * (week - 2)) * 86_400_000
-  return new Date(day).toISOString().slice(0, 10)
-}
-
-export type OrphanThread = {
-  threadId: string
-  teamIds: string[]
-  orphanedAt: string
-}
-
-/**
- * The deleted match's thread a new match takes over: one that shared a team
- * with it, orphaned before the new match was created (a replacement is made
- * after the old one goes, so a team's other, older fixtures never take it)
- * and not long ago. The same pairing beats a shared team; then the newest.
- */
-export function pickOrphanThread(
-  match: NewThreadMatch,
-  orphans: OrphanThread[],
-  now: Date
-): OrphanThread | null {
-  const ids = new Set([match.team_a?.id, match.team_b?.id].filter(Boolean) as string[])
-  const created = match.created_at ? new Date(match.created_at).getTime() : null
-  if (created == null) return null
-  const scored = orphans
-    .map((orphan) => ({
-      orphan,
-      shared: orphan.teamIds.filter((id) => ids.has(id)).length,
-      at: new Date(orphan.orphanedAt).getTime(),
-    }))
-    .filter(
-      ({ shared, at }) => shared > 0 && at <= created && now.getTime() - at <= ORPHAN_GRACE_MS
-    )
-  scored.sort((a, b) => b.shared - a.shared || b.at - a.at)
-  return scored[0]?.orphan ?? null
 }
 
 /** `<@&role>`, or the team's name in bold when it has no role yet. */
@@ -452,26 +374,8 @@ function rolePings(teams: Array<PingTeam | null>): { parse: string[]; roles: str
   return { parse: [], roles: [...new Set(roles)] }
 }
 
-/** The message a thread the bot opens starts with: both teams pinged, and what to do here. */
-export function threadOpeningMessage(
-  match: NewThreadMatch,
-  url: string,
-  mapPool: string[] | null
-): BotMessage {
-  const lines = [
-    `${teamMention(match.team_a)} vs ${teamMention(match.team_b)}`,
-    `This is your thread for **${threadTitle(match)}** (Bo${match.best_of ?? 3}): ${url}`,
-    '',
-    '1. Agree a match time here, then set it with `/set-time`. Add the stream with `/stream`.',
-    '2. Run the map veto and post the log here (or type it out, e.g. “VP bans Lotus …”). It’s copied to the match.',
-  ]
-  if (mapPool && mapPool.length > 0) lines.push('', `-# Map pool: ${mapPool.join(', ')}`)
-  return { content: lines.join('\n'), allowed_mentions: rolePings([match.team_a, match.team_b]) }
-}
-
 /**
- * Posted when the thread's match changes hands: the match was edited to a new
- * opponent, or a replacement match took the thread over. Pings both current
+ * Posted when the match was edited to a new opponent. Pings both current
  * teams; an earlier veto no longer counts.
  */
 export function opponentChangedMessage(
@@ -494,7 +398,7 @@ export function opponentChangedMessage(
 export function matchRemovedMessage(): BotMessage {
   return {
     content:
-      '⚠️ This match was removed from the schedule. If a replacement match is set up, it continues in this thread; ' +
+      '⚠️ This match was removed from the schedule. To play it, run `/create-match` here to set up a replacement; ' +
       'otherwise the thread closes in two weeks.',
     allowed_mentions: NO_PINGS,
   }
