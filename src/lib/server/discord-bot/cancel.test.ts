@@ -8,7 +8,11 @@ const match: CancellableMatch = {
   outOfGroup: true,
   teamIds: ['a', 'b'],
   mapCount: 0,
+  scheduledAt: null,
 }
+
+const NOW = Date.parse('2026-12-04T12:00:00Z')
+const HOUR = 60 * 60 * 1000
 
 describe('cancelMatchProblem', () => {
   it('lets a player on either team cancel an out-of-group match', () => {
@@ -28,6 +32,25 @@ describe('cancelMatchProblem', () => {
       'Only staff'
     )
     expect(cancelMatchProblem({ match: group, isStaff: true, ownTeamIds: [] })).toBeNull()
+  })
+
+  it('needs players to cancel at least 24 hours before the start', () => {
+    const at = (hours: number) => ({
+      ...match,
+      scheduledAt: new Date(NOW + hours * HOUR).toISOString(),
+    })
+    const player = (m: CancellableMatch) =>
+      cancelMatchProblem({ match: m, isStaff: false, ownTeamIds: ['a'], now: NOW })
+    expect(player(at(24))).toBeNull()
+    expect(player(at(48))).toBeNull()
+    expect(player(at(23.9))).toContain('24 hours')
+    expect(player(at(-1))).toContain('24 hours')
+    expect(player(match)).toBeNull()
+  })
+
+  it('lets staff cancel inside the 24 hours', () => {
+    const soon = { ...match, scheduledAt: new Date(NOW + HOUR).toISOString() }
+    expect(cancelMatchProblem({ match: soon, isStaff: true, ownTeamIds: [], now: NOW })).toBeNull()
   })
 
   it('refuses matches that are over, started, played or missing, even for staff', () => {

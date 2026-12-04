@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { setTimeConfirmation, setTimeProblem, type SettableMatch } from './set-time'
+import {
+  postponeProblem,
+  setTimeConfirmation,
+  setTimeProblem,
+  type SettableMatch,
+} from './set-time'
 import { canSetMatchTime } from './threads'
 
 const match: SettableMatch = {
@@ -23,6 +28,21 @@ describe('setTimeProblem', () => {
     expect(setTimeProblem({ ...match, status: 'cancelled' })).toContain('cancelled')
     expect(setTimeProblem({ ...match, approval_status: 'pending' })).toContain('isn’t on the site')
     expect(setTimeProblem(null)).toContain('isn’t on the site')
+  })
+})
+
+describe('postponeProblem', () => {
+  const timed = { ...match, scheduled_at: '2026-11-28T01:00:00Z' }
+
+  it('allows a scheduled match with a time', () => {
+    expect(postponeProblem(timed)).toBeNull()
+  })
+
+  it('refuses a match with no time, one under way, or one that’s over', () => {
+    expect(postponeProblem(match)).toContain('no time yet')
+    expect(postponeProblem({ ...timed, status: 'live' })).toContain('started')
+    expect(postponeProblem({ ...timed, status: 'cancelled' })).toContain('cancelled')
+    expect(postponeProblem(null)).toContain('isn’t on the site')
   })
 })
 

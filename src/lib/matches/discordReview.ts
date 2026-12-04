@@ -6,7 +6,8 @@
  */
 
 export type ReviewEntry = { by: string | null; at: string }
-export type TimeReview = ReviewEntry & { from: string | null; to: string }
+/** `to` is null for a postponement: the time was taken off with no new one yet. */
+export type TimeReview = ReviewEntry & { from: string | null; to: string | null }
 
 /** `matches.discord_review`: what still waits on staff; null when nothing does. */
 export type DiscordReview = { match?: ReviewEntry; time?: TimeReview }

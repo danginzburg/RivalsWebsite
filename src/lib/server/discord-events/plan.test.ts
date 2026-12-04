@@ -294,6 +294,22 @@ describe('planLinked', () => {
     expect(plan.close).toBe(true)
   })
 
+  it('deletes the event when the site postpones the match, without blocking that time later', () => {
+    const before = match()
+    const plan = planLinked({
+      match: match({ scheduled_at: null }),
+      event: eventFor(before),
+      snapshot: synced(before),
+      now: NOW,
+      origin: ORIGIN,
+    })
+    expect(plan.discord).toEqual({ type: 'delete' })
+    expect(plan.close).toBe(true)
+    expect(plan.snapshot.site_start).toBeNull()
+    // Given its old time back, the match gets a new event.
+    expect(shouldCreateEvent(before, NOW, [plan.snapshot.site_start])).toBe(true)
+  })
+
   it('completes an event already under way when the match finishes', () => {
     const before = match()
     const plan = planLinked({

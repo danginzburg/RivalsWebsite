@@ -30,7 +30,8 @@ export function matchReviewButtonId(action: 'approve' | 'reject', matchId: strin
 /**
  * `rv:time:<approve|reject>:<match id>:<new unix>:<previous unix or 0>`, on a
  * time set from a thread. Reject puts the previous time back, and only while
- * the match still has the time the button was posted with.
+ * the match still has the time the button was posted with. A new unix of 0 is
+ * a postponement: the time was taken off.
  */
 export function timeReviewButtonId(
   action: 'approve' | 'reject',
@@ -58,9 +59,10 @@ export function parseReviewButtonId(customId: string): ReviewButton | null {
   if (match) {
     return { kind: 'match', action: match[1] as 'approve' | 'reject', matchId: match[2]! }
   }
-  const time = new RegExp(`^rv:time:(approve|reject):(${UUID}):(\\d{9,11}):(\\d{1,11})$`, 'i').exec(
-    customId
-  )
+  const time = new RegExp(
+    `^rv:time:(approve|reject):(${UUID}):(0|\\d{9,11}):(\\d{1,11})$`,
+    'i'
+  ).exec(customId)
   if (!time) return null
   const previous = Number(time[4])
   return {
@@ -223,6 +225,39 @@ export function timeSetForReviewMessage(input: {
       timeReviewButtonId('reject', input.matchId, input.unix, input.previousUnix),
       input.previousUnix ? 'Reject & revert' : 'Reject & clear'
     ),
+    allowed_mentions: NO_PINGS,
+  }
+}
+
+/**
+ * The reply to `/postpone`: the match stays on with no time, its Discord event
+ * comes down, and a new time is set with `/set-time` once agreed. A player's
+ * postponement gets the same Approve / Reject buttons as a player's time.
+ */
+export function matchPostponedMessage(input: {
+  pairing: string
+  matchId: string
+  previousUnix: number
+  postponerId: string | null
+  reason: string
+  /** Staff postpone outright; anyone else's goes to staff for review. */
+  review: boolean
+}): BotMessage {
+  const who = input.postponerId ? ` by <@${input.postponerId}>` : ''
+  const reason = input.reason ? `\nReason: ${input.reason}` : ''
+  return {
+    content:
+      `⏸️ **${input.pairing}** is postponed${who} (was <t:${input.previousUnix}:F>).${reason}\n` +
+      'It’s still on, with no time for now: the Discord event is removed and the match page shows it unscheduled. ' +
+      'Set the new time with `/set-time` once it’s agreed.' +
+      (input.review ? `\n${STAFF_NOTE}` : ''),
+    components: input.review
+      ? reviewButtons(
+          timeReviewButtonId('approve', input.matchId, 0, input.previousUnix),
+          timeReviewButtonId('reject', input.matchId, 0, input.previousUnix),
+          'Reject & restore time'
+        )
+      : [],
     allowed_mentions: NO_PINGS,
   }
 }
