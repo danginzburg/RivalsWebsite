@@ -6,6 +6,7 @@ import {
   loadSiteContent,
   saveSiteContent,
 } from '$lib/server/content/site-content'
+import { announceSiteContentChanges } from '$lib/server/discord/announce'
 import { isSiteContentKey, normalizeSiteContent, validateSiteContent } from '$lib/content/documents'
 
 export const GET: RequestHandler = async ({ locals, url }) => {
@@ -32,7 +33,13 @@ export const PUT: RequestHandler = async ({ locals, request }) => {
     typeof body.expectedUpdatedAt === 'string' ? body.expectedUpdatedAt : null
 
   try {
-    const saved = await saveSiteContent(key, body.document, admin.id, expectedUpdatedAt)
+    const { previous, ...saved } = await saveSiteContent(
+      key,
+      body.document,
+      admin.id,
+      expectedUpdatedAt
+    )
+    announceSiteContentChanges(key, previous, saved.document)
     return json({ success: true, ...saved })
   } catch (err) {
     if (err instanceof SiteContentConflictError) throw error(409, err.message)

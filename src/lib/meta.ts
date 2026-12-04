@@ -5,7 +5,7 @@
  * `meta` get the site defaults, so every page unfurls as something.
  */
 
-export const SITE_NAME = 'TC Rivals'
+export const SITE_NAME = 'Rivals'
 
 export const DEFAULT_DESCRIPTION =
   'Community Valorant league: matches, standings, player stats, pick’ems and the Hall of Fame.'

@@ -126,6 +126,7 @@ Each match gets one thread in the **r5-match-scheduling** forum, where the teams
   - **Approve** just clears the flag. Admin → Matches also shows a **Review** badge on flagged matches, with an Approve button when you open one.
   - Staff running the commands themselves skip review. Staff means **Manage Threads**, **Manage Events** or **Administrator**. Time proposals posted before this change still work with their old buttons.
 - **Adds a stream with `/stream`.** `/stream link:<url>` in the thread makes a Twitch, YouTube or Kick link the match's primary stream: it replaces the current primary stream's link, or is added as the primary one. A Twitch link also becomes the Discord event's location. Anyone who can post in the thread can run it; the reply is public and names who set it.
+- **Cancels a match with `/cancel-match`.** Run `/cancel-match` (optional `reason:`) inside the match's thread. It does what the site's Cancel does: the match stays on the site marked cancelled, both rosters are notified, the thread's schedule post says so, the Discord event is removed, and the thread closes on the next sync. It's meant mainly for **out-of-group** matches: any player on either team can cancel one of those. A group match can only be cancelled by staff (Manage Threads, Manage Events or Administrator). A match that is live, has maps, or is already completed or cancelled gets a private refusal; edit it on the site instead.
 - **Copies the veto onto the match.** Paste the veto bot's log into the thread, in one message or a few back-to-back ones, plain or in a code block:
 
   ```
@@ -176,13 +177,13 @@ The code is in `src/lib/server/discord-bot/`. The link is a `discord_posts` row 
 
 5. **Apply the migrations.** Run `supabase/migrations/20261124_001_discord_thread_vetoes.sql`, then `20261124_002_discord_thread_veto_prompts.sql`, then `20261125_002_bot_scheduling_threads.sql`, then `20261129_002_thread_match_review.sql` (needed before deploying the thread-first commands: the admin match list reads its column). The `discord_posts` table comes from the announcements work (`20261123_001_discord_posts.sql`); apply that first, because thread linking writes to it.
 6. **Set the Interactions Endpoint URL.** After the redeploy, go to **General Information** and set **Interactions Endpoint URL** to `https://YOUR_SITE/api/discord/interactions`, then save. Discord sends a signed test request; if it says the URL couldn't be verified, `DISCORD_PUBLIC_KEY` is missing or wrong. This doesn't affect Auth0 login.
-7. **Register the commands** (`/create-match`, `/set-time`, `/stream` and `/link-match`). In your local `.env`, add `DISCORD_APP_ID` (the Application ID), `DISCORD_BOT_TOKEN` and `DISCORD_GUILD_ID`, then run:
+7. **Register the commands** (`/create-match`, `/set-time`, `/stream`, `/cancel-match` and `/link-match`). In your local `.env`, add `DISCORD_APP_ID` (the Application ID), `DISCORD_BOT_TOKEN` and `DISCORD_GUILD_ID`, then run:
 
    ```powershell
    npm run discord:register
    ```
 
-   It prints `Registered /create-match, /set-time, /stream, /link-match on server …`. Run it after the deploy that adds a command, so the command works as soon as it appears. With `DISCORD_GUILD_ID` set the command appears at once; without it, it's registered globally and can take up to an hour. Run it again whenever the commands change.
+   It prints `Registered /create-match, /set-time, /stream, /cancel-match, /link-match on server …`. Run it after the deploy that adds a command, so the command works as soon as it appears. With `DISCORD_GUILD_ID` set the command appears at once; without it, it's registered globally and can take up to an hour. Run it again whenever the commands change.
 
 The minute sync's report gains a `threads` part, for example `"threads":{"configured":true,"linked":1,"opened":2,"closed":0,"vetoes":0,"prompts":0,"errors":[]}`. `opened` counts threads the bot opened or handed to a replacement match, `closed` counts threads it locked, and `prompts` counts "Update veto?" prompts posted or refreshed.
 

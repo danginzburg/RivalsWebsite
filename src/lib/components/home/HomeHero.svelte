@@ -160,7 +160,7 @@
       {:else if mode !== 'signups' && season?.logoUrl}
         <img src={season.logoUrl} alt="{season.name} logo" class="hero-logo hero-logo-season" />
       {:else}
-        <img src={tcRivalsLogo} alt="TC Rivals" class="hero-logo" />
+        <img src={tcRivalsLogo} alt="Rivals" class="hero-logo" />
       {/if}
 
       <div class="hero-eyebrow">
@@ -199,7 +199,7 @@
         {:else if mode === 'season'}
           The race for {season?.name} is on
         {:else}
-          TC Rivals
+          Rivals
         {/if}
       </h1>
 

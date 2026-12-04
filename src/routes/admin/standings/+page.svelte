@@ -5,6 +5,7 @@
   import { ArrowLeft, Loader2, RefreshCw, Pencil, X } from 'lucide-svelte'
   import { resolve } from '$app/paths'
   import { goto, invalidateAll } from '$app/navigation'
+  import { DEFAULT_GROUP_NAMES } from '$lib/seasons/groups'
 
   let { data }: PageProps = $props()
 
@@ -130,6 +131,95 @@
     }
   }
 
+  // ── Regular-season groups ──────────────────────────────────────────────
+  const groups = $derived(data.standings?.groups ?? [])
+  /** Draft names while the group editor is open; null when closed. */
+  let groupDraft = $state<string[] | null>(null)
+  let savingGroups = $state(false)
+  /** The team whose group is being saved. */
+  let savingTeamId = $state<string | null>(null)
+
+  async function patchGroups(body: Record<string, unknown>, okText: string) {
+    message = null
+    const response = await window.fetch('/api/admin/leaderboard/standings', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ seasonId: data.seasonId, ...body }),
+    })
+    const result = await response.json().catch(() => ({}))
+    if (!response.ok) {
+      message = { kind: 'error', text: result.message ?? 'Saving groups failed' }
+      return false
+    }
+    await invalidateAll()
+    message = { kind: 'ok', text: okText }
+    return true
+  }
+
+  async function saveGroupNames() {
+    if (!groupDraft) return
+    const names = groupDraft.map((n) => n.trim()).filter(Boolean)
+    // A renamed group keeps its teams: they follow the name in the same slot.
+    const assignments: Record<string, string | null> = {}
+    for (const row of data.standings?.rows ?? []) {
+      if (!row.group) continue
+      const index = groups.indexOf(row.group)
+      const renamed = index >= 0 ? groupDraft[index]?.trim() : ''
+      if (renamed !== row.group) assignments[row.team_id] = renamed || null
+    }
+    savingGroups = true
+    try {
+      const ok = await patchGroups(
+        { groups: names, assignments },
+        names.length ? 'Groups saved and standings republished.' : 'Groups removed.'
+      )
+      if (ok) groupDraft = null
+    } finally {
+      savingGroups = false
+    }
+  }
+
+  async function assignGroup(teamId: string, group: string) {
+    savingTeamId = teamId
+    try {
+      await patchGroups(
+        { assignments: { [teamId]: group || null } },
+        'Group saved and standings republished.'
+      )
+    } finally {
+      savingTeamId = null
+    }
+  }
+
+  /** Deal the unassigned teams into the groups, smallest group first. */
+  async function fillGroups() {
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local scratch map
+    const counts = new Map(groups.map((g) => [g, 0]))
+    for (const row of data.standings?.rows ?? []) {
+      if (row.group) counts.set(row.group, (counts.get(row.group) ?? 0) + 1)
+    }
+    const assignments: Record<string, string> = {}
+    for (const row of data.standings?.rows ?? []) {
+      if (row.group) continue
+      const [smallest] = [...counts.entries()].sort((a, b) => a[1] - b[1])
+      assignments[row.team_id] = smallest[0]
+      counts.set(smallest[0], smallest[1] + 1)
+    }
+    savingGroups = true
+    try {
+      await patchGroups({ assignments }, 'Unassigned teams split across the groups.')
+    } finally {
+      savingGroups = false
+    }
+  }
+
+  /** Table columns: Rank, Team, [Group], [Points], Series, Maps, RD, Correction, edit. */
+  const colCount = $derived(7 + (groups.length ? 1 : 0) + (data.standings?.awardPoints ? 1 : 0))
+
+  const unassignedCount = $derived(
+    groups.length ? (data.standings?.rows ?? []).filter((r) => !r.group).length : 0
+  )
+
   function clearCorrection(teamId: string) {
     return saveCorrection(teamId, {
       wins: 0,
@@ -246,6 +336,101 @@
 
       {#if data.standings}
         <section class="admin-card admin-card-pad">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div class="min-w-0">
+              <h2 class="admin-field-label">Groups</h2>
+              <p class="admin-hint">
+                {#if groups.length}
+                  Each group has its own table on the leaderboard and ranks start at 1 in each. Pick
+                  a team's group in the table below.
+                  {#if unassignedCount > 0}
+                    {unassignedCount} team{unassignedCount === 1 ? ' has' : 's have'} no group yet.
+                  {/if}
+                {:else}
+                  One table for the whole season. Split into groups to give each group its own
+                  leaderboard.
+                {/if}
+              </p>
+            </div>
+            {#if !groupDraft}
+              <div class="flex flex-shrink-0 flex-wrap gap-2">
+                {#if groups.length && unassignedCount > 0}
+                  <button
+                    type="button"
+                    class="admin-btn admin-btn-neutral"
+                    disabled={savingGroups}
+                    onclick={fillGroups}
+                    title="Spread the teams with no group evenly across the groups"
+                  >
+                    Auto-fill unassigned
+                  </button>
+                {/if}
+                <button
+                  type="button"
+                  class="admin-btn admin-btn-neutral"
+                  onclick={() =>
+                    (groupDraft = groups.length ? [...groups] : [...DEFAULT_GROUP_NAMES])}
+                >
+                  {groups.length ? 'Edit groups' : 'Split into groups'}
+                </button>
+              </div>
+            {/if}
+          </div>
+          {#if groupDraft}
+            <div class="mt-3 space-y-2">
+              {#each groupDraft as _, index (index)}
+                <div class="flex items-center gap-2">
+                  <input
+                    class="admin-input max-w-xs"
+                    maxlength="30"
+                    placeholder="Group name"
+                    bind:value={groupDraft[index]}
+                  />
+                  <button
+                    type="button"
+                    class="admin-btn admin-btn-neutral"
+                    aria-label="Remove group"
+                    onclick={() => groupDraft?.splice(index, 1)}><X size={14} /></button
+                  >
+                </div>
+              {/each}
+              <p class="admin-hint">
+                Removing a group leaves its teams without one. Remove every group to go back to a
+                single table.
+              </p>
+              <div class="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  class="admin-btn admin-btn-neutral"
+                  disabled={groupDraft.length >= 8}
+                  onclick={() =>
+                    groupDraft?.push(
+                      `Group ${String.fromCharCode(65 + (groupDraft?.length ?? 0))}`
+                    )}
+                >
+                  Add group
+                </button>
+                <button
+                  type="button"
+                  class="admin-btn admin-btn-info"
+                  disabled={savingGroups}
+                  onclick={saveGroupNames}
+                >
+                  {savingGroups ? 'Saving...' : 'Save groups'}
+                </button>
+                <button
+                  type="button"
+                  class="admin-btn admin-btn-neutral"
+                  onclick={() => (groupDraft = null)}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          {/if}
+        </section>
+
+        <section class="admin-card admin-card-pad">
           {#if data.standings.rows.length === 0}
             <div class="admin-note">This season has no approved teams.</div>
           {:else}
@@ -255,6 +440,7 @@
                   <tr class="text-xs uppercase" style="color: rgba(255,255,255,0.75);">
                     <th class="px-3 py-2">Rank</th>
                     <th class="px-3 py-2">Team</th>
+                    {#if groups.length}<th class="px-3 py-2">Group</th>{/if}
                     {#if data.standings.awardPoints}<th class="px-3 py-2">Points</th>{/if}
                     <th class="px-3 py-2">Series</th>
                     <th class="px-3 py-2">Maps</th>
@@ -264,7 +450,12 @@
                   </tr>
                 </thead>
                 <tbody>
-                  {#each data.standings.rows as row (row.team_id)}
+                  {#each data.standings.rows as row, index (row.team_id)}
+                    {#if groups.length && (index === 0 || data.standings.rows[index - 1].group !== row.group)}
+                      <tr class="group-row">
+                        <td colspan={colCount}>{row.group ?? 'No group'}</td>
+                      </tr>
+                    {/if}
                     <tr class="admin-divide border-t">
                       <td class="px-3 py-2">
                         {row.rank}{#if row.adjustment?.rank_override}<span
@@ -276,6 +467,22 @@
                         {row.team_name}
                         {#if row.team_tag}<span class="tag">{row.team_tag}</span>{/if}
                       </td>
+                      {#if groups.length}
+                        <td class="px-3 py-2">
+                          <select
+                            class="admin-input group-select"
+                            value={row.group ?? ''}
+                            disabled={savingTeamId === row.team_id}
+                            onchange={(e) => assignGroup(row.team_id, e.currentTarget.value)}
+                            aria-label="Group for {row.team_name}"
+                          >
+                            <option value="">No group</option>
+                            {#each groups as group (group)}
+                              <option value={group}>{group}</option>
+                            {/each}
+                          </select>
+                        </td>
+                      {/if}
                       {#if data.standings.awardPoints}
                         <td class="px-3 py-2">
                           {row.points}
@@ -332,7 +539,7 @@
                     </tr>
                     {#if editingTeamId === row.team_id}
                       <tr>
-                        <td colspan="8" class="px-3 pb-4">
+                        <td colspan={colCount} class="px-3 pb-4">
                           <div
                             class="editor"
                             style:width={tableViewWidth ? `${tableViewWidth - 24}px` : undefined}

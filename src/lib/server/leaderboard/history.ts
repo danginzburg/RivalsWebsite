@@ -12,6 +12,7 @@ import {
   type RankPoint,
 } from '$lib/server/leaderboard/rank-history'
 
+import { seasonGroupNames, teamGroup } from '$lib/seasons/groups'
 import { withPlayoffPlacements, type DatedBracket } from '$lib/server/leaderboard/playoff-placement'
 import { getPickemResults, getPublishedPickemContextBySeasonId } from '$lib/server/pickems'
 
@@ -49,7 +50,7 @@ type MatchRow = {
 }
 
 export type SeasonReplay = {
-  teams: Array<{ id: string; name: string }>
+  teams: Array<{ id: string; name: string; group?: string | null }>
   matches: DatedStandingsMatch[]
   adjustments: StandingsAdjustment[]
   scoring: ScoringOptions
@@ -62,10 +63,10 @@ export type SeasonReplay = {
  */
 export async function loadSeasonReplay(seasonId: string): Promise<SeasonReplay | null> {
   const [seasonRes, teamsRes, matchesRes, adjRes] = await Promise.all([
-    supabaseAdmin.from('seasons').select('kind').eq('id', seasonId).maybeSingle(),
+    supabaseAdmin.from('seasons').select('kind, metadata').eq('id', seasonId).maybeSingle(),
     supabaseAdmin
       .from('teams')
-      .select('id, name, status')
+      .select('id, name, status, metadata')
       .eq('season_id', seasonId)
       .eq('approval_status', 'approved'),
     supabaseAdmin
@@ -83,9 +84,18 @@ export async function loadSeasonReplay(seasonId: string): Promise<SeasonReplay |
   ])
   if (teamsRes.error || matchesRes.error) return null
 
+  // Groups rank separately, so replayed ranks have to know them too.
+  const groups = seasonGroupNames(seasonRes.data?.metadata)
   const teams = (
-    (teamsRes.data ?? []) as Array<{ id: string; name: string; status: string | null }>
-  ).filter((t) => t.status !== 'disbanded')
+    (teamsRes.data ?? []) as Array<{
+      id: string
+      name: string
+      status: string | null
+      metadata: unknown
+    }>
+  )
+    .filter((t) => t.status !== 'disbanded')
+    .map((t) => ({ id: t.id, name: t.name, group: teamGroup(t.metadata, groups) }))
   const matches: DatedStandingsMatch[] = ((matchesRes.data ?? []) as MatchRow[]).map((m) => ({
     id: m.id,
     stage: resolveMatchStage({ stage: m.stage, metadata: m.metadata } as never),

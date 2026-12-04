@@ -552,3 +552,30 @@ describe('ratingsListPayloads', () => {
     )
   })
 })
+
+describe('embed limits', () => {
+  it('clamps an over-long pick’em final instead of letting Discord reject it', async () => {
+    const { pickemFinalPayload } = await import('./embeds')
+    const board = Array.from({ length: 400 }, (_, i) => ({
+      name: `Tied player number ${i}`,
+      score: 10,
+      rank: 1,
+    }))
+    const p = pickemFinalPayload({
+      siteUrl: 'https://x.test',
+      seasonCode: 's5',
+      title: 'Season 5 Pick’em',
+      lockAt: null,
+      board,
+    })
+    const embed = p.embeds![0]
+    expect(embed.title!.length).toBeLessThanOrEqual(256)
+    expect(embed.description!.length).toBeLessThanOrEqual(4096)
+  })
+
+  it('never sends an empty field value', async () => {
+    const { clampEmbed } = await import('./embeds')
+    const embed = clampEmbed({ fields: [{ name: 'MVP', value: '  ' }] })
+    expect(embed.fields![0].value).toBe('—')
+  })
+})

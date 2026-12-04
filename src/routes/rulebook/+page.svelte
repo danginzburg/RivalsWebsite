@@ -12,7 +12,15 @@
   const sections = $derived(
     data.rulebook.sections
       .filter((s) => !s.hidden)
-      .map((s) => ({ ...s, subsections: s.subsections.filter((sub) => !sub.hidden) }))
+      .map((s) => ({
+        ...s,
+        subsections: s.subsections
+          .filter((sub) => !sub.hidden)
+          .map((sub) => ({
+            ...sub,
+            subsections: sub.subsections.filter((clause) => !clause.hidden),
+          })),
+      }))
   )
 
   let activeId = $state<string>('')
@@ -21,20 +29,36 @@
   const matches = (q: string, title: string, body: string) =>
     title.toLowerCase().includes(q) || contentPlainText(body).toLowerCase().includes(q)
 
-  /** A section stays when it or any subsection matches; only matching subsections show. */
+  /**
+   * A section stays when it or anything under it matches. A match keeps
+   * everything beneath it; otherwise only the matching branches show.
+   */
   const filteredSections = $derived.by(() => {
     // Number before filtering so search results keep their real section numbers.
     const numbered = sections.map((s, i) => ({
       ...s,
       number: `${i + 1}`,
-      subsections: s.subsections.map((sub, j) => ({ ...sub, number: `${i + 1}.${j + 1}` })),
+      subsections: s.subsections.map((sub, j) => ({
+        ...sub,
+        number: `${i + 1}.${j + 1}`,
+        subsections: sub.subsections.map((clause, k) => ({
+          ...clause,
+          number: `${i + 1}.${j + 1}.${k + 1}`,
+        })),
+      })),
     }))
     const q = search.trim().toLowerCase()
     if (!q) return numbered
     return numbered
       .map((s) => {
         if (matches(q, s.title, s.body)) return s
-        const subsections = s.subsections.filter((sub) => matches(q, sub.title, sub.body))
+        const subsections = s.subsections
+          .map((sub) => {
+            if (matches(q, sub.title, sub.body)) return sub
+            const clauses = sub.subsections.filter((c) => matches(q, c.title, c.body))
+            return clauses.length > 0 ? { ...sub, subsections: clauses } : null
+          })
+          .filter((sub) => sub !== null)
         return subsections.length > 0 ? { ...s, subsections } : null
       })
       .filter((s) => s !== null)
@@ -124,6 +148,17 @@
                 {#if sub.body.trim()}
                   <ContentBody body={sub.body} />
                 {/if}
+                {#each sub.subsections as clause (clause.key)}
+                  <div id={clause.anchor} class="rule-clause">
+                    <h4 class="rule-clausetitle">
+                      <span class="rule-num">{clause.number}</span>
+                      {clause.title}
+                    </h4>
+                    {#if clause.body.trim()}
+                      <ContentBody body={clause.body} />
+                    {/if}
+                  </div>
+                {/each}
               </div>
             {/each}
           </section>

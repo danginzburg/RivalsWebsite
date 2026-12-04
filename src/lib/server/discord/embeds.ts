@@ -84,10 +84,34 @@ function footer(match: Pick<MatchRef, 'event'>): { text: string } {
   return { text: match.event ? `${SITE_NAME} · ${match.event}` : SITE_NAME }
 }
 
+/**
+ * Discord rejects the whole message (400) when any embed part is over its
+ * limit or a field is empty, and webhook posts fail quietly, so a long team
+ * name or a big tie in a pick'em would silently drop the post. Clamp instead.
+ * https://discord.com/developers/docs/resources/message#embed-object-embed-limits
+ */
+export function clampEmbed(embed: DiscordEmbed): DiscordEmbed {
+  return {
+    ...embed,
+    ...(embed.title != null ? { title: truncate(embed.title, 256) } : {}),
+    ...(embed.description != null ? { description: truncate(embed.description, 4096) } : {}),
+    ...(embed.footer ? { footer: { text: truncate(embed.footer.text, 2048) } } : {}),
+    ...(embed.fields
+      ? {
+          fields: embed.fields.slice(0, 25).map((f) => ({
+            ...f,
+            name: truncate(f.name.trim() || '​', 256),
+            value: truncate(f.value.trim() || '—', 1024),
+          })),
+        }
+      : {}),
+  }
+}
+
 function payload(embed: DiscordEmbed, content?: string, roles?: string[]): WebhookPayload {
   return {
-    ...(content ? { content } : {}),
-    embeds: [embed],
+    ...(content ? { content: truncate(content, 2000) } : {}),
+    embeds: [clampEmbed(embed)],
     allowed_mentions: roles && roles.length > 0 ? { parse: [], roles } : { parse: [] },
   }
 }
@@ -422,7 +446,7 @@ export function streamLivePayload(stream: StreamInput, pingRoleId?: string | nul
       description: [versus(stream), `Watch ${streamer(stream)}: ${stream.streamUrl}`].join('\n'),
       footer: footer(stream),
     },
-    `${ping}${versusTitle(stream)} is live! ${stream.streamUrl}`,
+    `${ping}${escapeMarkdown(versusTitle(stream))} is live! ${stream.streamUrl}`,
     pingRoleId ? [pingRoleId] : undefined
   )
 }
@@ -437,7 +461,7 @@ export function streamEndedPayload(stream: StreamInput): WebhookPayload {
       description: [versus(stream), `The stream has ended. ${stream.streamUrl}`].join('\n'),
       footer: footer(stream),
     },
-    `${versusTitle(stream)} stream has ended.`
+    `${escapeMarkdown(versusTitle(stream))} stream has ended.`
   )
 }
 
@@ -712,6 +736,8 @@ export type WeeklyStandingsRow = {
    * team that had not played a series a week ago.
    */
   move: number | null
+  /** Regular-season group; rows arrive group by group and get a heading each. */
+  group?: string | null
 }
 
 /** Teams listed in the post; the rest are on the site. */
@@ -737,13 +763,18 @@ export function weeklyStandingsPayload(input: {
   imageUrl?: string | null
 }): WebhookPayload {
   const url = `${input.siteUrl}/leaderboard`
-  const shown = input.rows.slice(0, WEEKLY_STANDINGS_SHOWN)
-  const lines = shown.map((r) => {
+  // A season split into groups lists every group in full, or the last group
+  // would be cut off; the description limit still truncates as a backstop.
+  const grouped = input.rows.some((r) => r.group)
+  const shown = input.rows.slice(0, grouped ? WEEKLY_STANDINGS_SHOWN * 2 : WEEKLY_STANDINGS_SHOWN)
+  const lines = shown.flatMap((r, i) => {
     const rd = r.roundDiff > 0 ? `+${r.roundDiff}` : String(r.roundDiff)
-    return (
+    const line =
       `**${r.rank}.** ${teamLabel(r)} · ${r.wins}-${r.losses}` +
       ` · maps ${r.mapWins}-${r.mapLosses} · RD ${rd}${moveLabel(r.move)}`
-    )
+    const newGroup = grouped && (i === 0 || shown[i - 1].group !== r.group)
+    if (!newGroup) return [line]
+    return [...(i === 0 ? [] : ['']), `__**${r.group ?? 'No group'}**__`, line]
   })
   const more = input.rows.length - shown.length
   if (more > 0) lines.push(`…and ${more} more`)
@@ -754,7 +785,7 @@ export function weeklyStandingsPayload(input: {
     .sort((a, b) => (b.move ?? 0) - (a.move ?? 0) || a.rank - b.rank)[0]
   const series = `${input.seriesThisWeek} series played this week.`
   const intro = climber
-    ? `${series} Biggest climb: ${teamLabel(climber)}, up ${climber.move} to #${climber.rank}.`
+    ? `${series} Biggest climb: ${teamLabel(climber)}, up ${climber.move} to #${climber.rank}${climber.group ? ` in ${climber.group}` : ''}.`
     : series
 
   return payload({

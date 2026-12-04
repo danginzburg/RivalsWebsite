@@ -2,6 +2,7 @@ import { supabaseAdmin } from '$lib/supabase/admin'
 import {
   DEFAULT_SITE_CONTENT,
   normalizeSiteContent,
+  type SiteContentDocuments,
   type SiteContentKey,
   type SiteContentRecord,
 } from '$lib/content/documents'
@@ -62,12 +63,12 @@ export async function saveSiteContent<K extends SiteContentKey>(
   document: unknown,
   profileId: string,
   expectedUpdatedAt: string | null
-): Promise<SiteContentRecord<K>> {
+): Promise<SiteContentRecord<K> & { previous: SiteContentDocuments[K] | null }> {
   const normalized = normalizeSiteContent(key, document)
 
   const { data: existing, error: readError } = await supabaseAdmin
     .from('site_content')
-    .select('updated_at')
+    .select('updated_at, document')
     .eq('key', key)
     .maybeSingle()
   if (readError) throw new Error(readError.message)
@@ -94,5 +95,7 @@ export async function saveSiteContent<K extends SiteContentKey>(
     throw new SiteContentConflictError(CONFLICT_MESSAGE)
   }
 
-  return { document: normalized, updatedAt: data.updated_at as string }
+  // The version this save replaced, for the changelog post.
+  const previous = existing ? normalizeSiteContent(key, existing.document) : null
+  return { document: normalized, updatedAt: data.updated_at as string, previous }
 }

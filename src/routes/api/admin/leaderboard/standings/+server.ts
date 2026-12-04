@@ -2,7 +2,13 @@ import { error, json, type RequestHandler } from '@sveltejs/kit'
 import { requireAdmin } from '$lib/server/auth/profile'
 import { supabaseAdmin } from '$lib/supabase/admin'
 import { logAdminAction } from '$lib/server/audit/admin-actions'
-import { calculateSeasonStandings, publishSeasonStandings } from '$lib/server/leaderboard/computed'
+import {
+  calculateSeasonStandings,
+  publishSeasonStandings,
+  refreshStandingsForSeason,
+} from '$lib/server/leaderboard/computed'
+import { publicDataCache } from '$lib/server/cache'
+import { sanitizeGroupNames, seasonGroupNames } from '$lib/seasons/groups'
 
 function normalizeOptional(value: unknown): string | null {
   if (typeof value !== 'string') return null
@@ -127,4 +133,81 @@ export const PUT: RequestHandler = async ({ locals, request }) => {
 
   const standings = await publishSeasonStandings(seasonId, admin.id)
   return json({ success: true, standings })
+}
+
+/**
+ * Regular-season groups: rename the season's groups (`groups`, in order) and/or
+ * move teams between them (`assignments`, team id → group name, or null for no
+ * group). Groups rank separately, so the standings are republished.
+ */
+export const PATCH: RequestHandler = async ({ locals, request }) => {
+  const admin = await requireAdmin(locals.user)
+  const body = await request.json().catch(() => ({}))
+  const seasonId = await requireSeason(normalizeOptional(body.seasonId))
+
+  const { data: season, error: seasonError } = await supabaseAdmin
+    .from('seasons')
+    .select('metadata')
+    .eq('id', seasonId)
+    .maybeSingle()
+  if (seasonError || !season) throw error(500, 'Failed to load season')
+  const seasonMeta =
+    season.metadata && typeof season.metadata === 'object'
+      ? (season.metadata as Record<string, unknown>)
+      : {}
+
+  let groups = seasonGroupNames(seasonMeta)
+  if (Array.isArray(body.groups)) {
+    groups = sanitizeGroupNames(body.groups)
+    const { error: updateError } = await supabaseAdmin
+      .from('seasons')
+      .update({ metadata: { ...seasonMeta, groups } })
+      .eq('id', seasonId)
+    if (updateError) throw error(500, 'Failed to save groups')
+  }
+
+  const assignments =
+    body.assignments && typeof body.assignments === 'object'
+      ? (body.assignments as Record<string, unknown>)
+      : {}
+  const teamIds = Object.keys(assignments)
+  if (teamIds.length > 0) {
+    const { data: teams, error: teamsError } = await supabaseAdmin
+      .from('teams')
+      .select('id, season_id, metadata')
+      .in('id', teamIds)
+    if (teamsError) throw error(500, 'Failed to load teams')
+    for (const team of teams ?? []) {
+      if (team.season_id !== seasonId) throw error(400, 'Team is not in this season')
+      const value = assignments[team.id]
+      const group =
+        typeof value === 'string' ? (groups.find((g) => g === value.trim()) ?? null) : null
+      if (typeof value === 'string' && value.trim() && !group) {
+        throw error(400, `Unknown group "${value}"`)
+      }
+      const meta =
+        team.metadata && typeof team.metadata === 'object'
+          ? { ...(team.metadata as Record<string, unknown>) }
+          : {}
+      if (group) meta.group = group
+      else delete meta.group
+      const { error: updateError } = await supabaseAdmin
+        .from('teams')
+        .update({ metadata: meta })
+        .eq('id', team.id)
+      if (updateError) throw error(500, 'Failed to save team group')
+    }
+  }
+
+  await logAdminAction({
+    adminProfileId: admin.id,
+    actionType: 'standings_groups_saved',
+    targetTable: 'seasons',
+    targetId: seasonId,
+    details: { groups, assignments },
+  })
+
+  await refreshStandingsForSeason(seasonId, admin.id)
+  publicDataCache.delete('leaderboard:standings')
+  return json({ success: true, groups })
 }

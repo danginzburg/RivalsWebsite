@@ -58,7 +58,12 @@ function normalizeMatch(match: RawMatch) {
  * a preview of the schedule. The full feed lives at /matches.
  */
 export const load = async () => {
-  const [{ data: season, error: seasonError }, signupSeason, recentComments] = await Promise.all([
+  const [
+    { data: season, error: seasonError },
+    signupSeason,
+    recentComments,
+    { data: externalSeasons },
+  ] = await Promise.all([
     supabaseAdmin
       .from('seasons')
       .select('id, code, name, kind, starts_on, ends_on, metadata, logo_path')
@@ -66,7 +71,9 @@ export const load = async () => {
       .maybeSingle(),
     loadSignupSeason(),
     loadRecentComments(12),
+    supabaseAdmin.from('seasons').select('id').eq('kind', 'external'),
   ])
+  const externalSeasonIds = (externalSeasons ?? []).map((s) => s.id as string)
 
   if (seasonError) console.error('Failed to load active season:', seasonError)
   const unreachable = isUnreachableError(seasonError)
@@ -88,28 +95,45 @@ export const load = async () => {
 
   // Unfinished matches, soonest first. Anything past its start time is treated
   // as live on the client, same as the /matches feed.
-  let openQuery = supabaseAdmin
-    .from('matches')
-    .select(MATCH_COLUMNS)
-    .eq('approval_status', 'approved')
-    .not('status', 'in', '(completed,cancelled)')
-    .order('scheduled_at', { ascending: true, nullsFirst: false })
-    .limit(UPCOMING_LIMIT + 5)
-  let recentQuery = supabaseAdmin
-    .from('matches')
-    .select(MATCH_COLUMNS)
-    .eq('approval_status', 'approved')
-    .eq('status', 'completed')
-    .order('scheduled_at', { ascending: false, nullsFirst: false })
-    .limit(RECENT_RESULTS_LIMIT)
-  if (seasonId) {
-    openQuery = openQuery.eq('season_id', seasonId)
-    recentQuery = recentQuery.eq('season_id', seasonId)
+  const openQuery = (excludeExternal: boolean) => {
+    let q = supabaseAdmin
+      .from('matches')
+      .select(MATCH_COLUMNS)
+      .eq('approval_status', 'approved')
+      .not('status', 'in', '(completed,cancelled)')
+      .order('scheduled_at', { ascending: true, nullsFirst: false })
+      .limit(UPCOMING_LIMIT + 5)
+    if (seasonId) q = q.eq('season_id', seasonId)
+    else if (excludeExternal) q = q.not('season_id', 'in', `(${externalSeasonIds.join(',')})`)
+    return q
+  }
+  const recentQuery = (excludeExternal: boolean) => {
+    let q = supabaseAdmin
+      .from('matches')
+      .select(MATCH_COLUMNS)
+      .eq('approval_status', 'approved')
+      .eq('status', 'completed')
+      .order('scheduled_at', { ascending: false, nullsFirst: false })
+      .limit(RECENT_RESULTS_LIMIT)
+    if (seasonId) q = q.eq('season_id', seasonId)
+    else if (excludeExternal) q = q.not('season_id', 'in', `(${externalSeasonIds.join(',')})`)
+    return q
   }
 
+  // With no active season the feed spans every season, and external events
+  // (Shitter League) are hidden by default on the client. The page is
+  // CDN-cached, so send both the filtered and the full lists and let the
+  // browser pick by the visitor's toggle.
+  const splitExternal = !seasonId && externalSeasonIds.length > 0
+  const emptyMatches = Promise.resolve({ data: null as RawMatch[] | null, error: null })
+  const [openAllRes, recentAllRes] = await Promise.all([
+    splitExternal ? openQuery(false) : emptyMatches,
+    splitExternal ? recentQuery(false) : emptyMatches,
+  ])
+
   const [openRes, recentRes, teamsRes, playedRes, playersRes, ranks] = await Promise.all([
-    openQuery,
-    recentQuery,
+    openQuery(true),
+    recentQuery(true),
     seasonId
       ? supabaseAdmin
           .from('teams')
@@ -140,13 +164,20 @@ export const load = async () => {
 
   const upcoming = ((openRes.data ?? []) as RawMatch[]).map(normalizeMatch)
   const recentResults = ((recentRes.data ?? []) as RawMatch[]).map(normalizeMatch)
+  const upcomingAll = splitExternal
+    ? ((openAllRes.data ?? []) as RawMatch[]).map(normalizeMatch)
+    : null
+  const recentResultsAll = splitExternal
+    ? ((recentAllRes.data ?? []) as RawMatch[]).map(normalizeMatch)
+    : null
 
   // Streams only matter for a match that might be live right now.
-  const liveCandidateIds = upcoming
+  const liveCandidateIds = [...upcoming, ...(upcomingAll ?? [])]
     .filter(
       (m) => m.status === 'live' || (m.scheduled_at && Date.parse(m.scheduled_at) <= Date.now())
     )
     .map((m) => m.id)
+    .filter((id, i, ids) => ids.indexOf(id) === i)
   const streamsByMatch: Record<string, MatchStreamRow[]> = {}
   if (liveCandidateIds.length > 0) {
     const { data: streams } = await supabaseAdmin
@@ -189,6 +220,9 @@ export const load = async () => {
       : null,
     upcoming: upcoming.map((m) => ({ ...m, streams: streamsByMatch[m.id] ?? [] })),
     recentResults,
+    /** Same lists including external events; null when they'd be identical. */
+    upcomingAll: upcomingAll?.map((m) => ({ ...m, streams: streamsByMatch[m.id] ?? [] })) ?? null,
+    recentResultsAll,
     seeds: ranks,
     heroLogos: teams.map((t) => t.logo_url).filter((url): url is string => Boolean(url)),
     stats: {
