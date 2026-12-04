@@ -149,6 +149,14 @@ export function sameLines(
   return x.length === y.length && x.every((line, i) => line === y[i])
 }
 
+export function canReplaceVeto(
+  current: string[] | null | undefined,
+  lastImported: string[] | null | undefined,
+  siteOwned: boolean
+) {
+  return !siteOwned && (!current?.length || sameLines(current, lastImported))
+}
+
 /**
  * What to do with the veto a thread holds now (`next`):
  * - `save`: the match has no veto yet, so the first log is saved as it is;
@@ -161,6 +169,7 @@ export function sameLines(
 export function planVeto(input: {
   /** The veto on the match now. */
   current: string[] | null | undefined
+  siteOwned: boolean
   /** What the bot last saved, to tell its own veto from one typed on the site. */
   lastImported: string[] | null | undefined
   /** The veto an open prompt offers. */
@@ -169,11 +178,10 @@ export function planVeto(input: {
   dismissed: string[] | null | undefined
   next: string[]
 }): 'save' | 'prompt' | 'withdraw' | 'none' {
-  const { current, lastImported, pending, dismissed, next } = input
+  const { current, siteOwned, lastImported, pending, dismissed, next } = input
   const hasPending = (pending ?? []).length > 0
-  const typedOnSite = (current ?? []).length > 0 && !sameLines(current, lastImported)
 
-  if (typedOnSite) return hasPending ? 'withdraw' : 'none'
+  if (!canReplaceVeto(current, lastImported, siteOwned)) return hasPending ? 'withdraw' : 'none'
   if (next.length === 0 || sameLines(next, current)) return hasPending ? 'withdraw' : 'none'
   if ((current ?? []).length === 0) return 'save'
   if (sameLines(next, pending) || sameLines(next, dismissed)) return 'none'

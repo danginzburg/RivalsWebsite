@@ -32,3 +32,8 @@ scripts/backups/
 # launch.json is intentionally tracked — it is the shared dev server config.
 .claude/settings.local.json
 .claude/worktrees/
+
+# Other contributors' local AI tooling
+.gemini/
+.hallmark/
+.impeccable/

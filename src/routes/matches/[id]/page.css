@@ -5,6 +5,11 @@
   padding: 1.5rem 1rem 3rem;
 }
 
+/* The veto tray pins to the viewport: the sheet must clip without becoming a scroll container. */
+.match-page .sheet {
+  overflow: clip;
+}
+
 /* ---------- Header / scoreboard ---------- */
 .sb {
   background: linear-gradient(135deg, rgba(120, 67, 145, 0.3), rgba(0, 0, 0, 0.1));
@@ -134,7 +139,6 @@
   min-width: 0;
   text-decoration: none;
   color: var(--text);
-  transition: opacity 0.15s;
 }
 
 .sb-team-b {
@@ -143,12 +147,12 @@
 }
 
 /* The losing side recedes so the result reads at a glance. */
-.sb-loser {
-  opacity: 0.6;
+.sb-loser .sb-name {
+  color: rgba(255, 255, 255, 0.78);
 }
 
-.sb-team:hover {
-  opacity: 1;
+.sb-loser .sb-logo {
+  opacity: 0.8;
 }
 
 .sb-team:hover .sb-name {
@@ -156,8 +160,8 @@
 }
 
 .sb-logo {
-  width: 4.75rem;
-  height: 4.75rem;
+  width: clamp(3.5rem, 5.5vw, 5.5rem);
+  height: clamp(3.5rem, 5.5vw, 5.5rem);
   border-radius: 0.625rem;
   object-fit: contain;
   flex-shrink: 0;
@@ -185,7 +189,7 @@
 }
 
 .sb-name {
-  font-size: 1.5rem;
+  font-size: clamp(1.125rem, 2vw, 1.875rem);
   font-weight: 700;
   line-height: 1.2;
   letter-spacing: -0.01em;
@@ -210,10 +214,10 @@
 }
 
 .sb-num {
-  font-size: 3.25rem;
+  font-size: 4rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  color: rgba(255, 255, 255, 0.45);
+  color: rgba(255, 255, 255, 0.7);
 }
 
 .sb-num-win {
@@ -221,8 +225,8 @@
 }
 
 .sb-dash {
-  font-size: 1.75rem;
-  color: rgba(255, 255, 255, 0.35);
+  font-size: 2rem;
+  color: rgba(255, 255, 255, 0.5);
 }
 
 .sb-vs {
@@ -432,7 +436,33 @@ button.seg-on:hover {
   color: var(--text);
 }
 
+.veto-n {
+  align-self: flex-start;
+  font-size: 0.625rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.veto-crest {
+  width: 0.875rem;
+  height: 0.875rem;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.veto-side {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.625rem;
+  color: var(--text);
+}
+
 .veto-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
   font-size: 0.625rem;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -663,21 +693,9 @@ button.seg-on:hover {
 }
 
 /* ---------- Responsive ---------- */
-@media (max-width: 640px) {
-  .match-page {
-    padding: 1rem 0.75rem 2rem;
-  }
-
-  .sb-top {
-    padding: 0.875rem 0.875rem 0;
-  }
-
-  .sb-actions {
-    margin-left: 0;
-    justify-content: flex-start;
-    width: 100%;
-  }
-
+/* The header stacks before the rest of the page: side by side, a long team
+ * name has no room beside its logo and rank below ~800px. */
+@media (max-width: 800px) {
   .sb-row {
     gap: 0.625rem;
     padding: 1rem 0.875rem 0.5rem;
@@ -706,12 +724,12 @@ button.seg-on:hover {
   }
 
   .sb-logo {
-    width: 2.75rem;
-    height: 2.75rem;
+    width: 3.25rem;
+    height: 3.25rem;
   }
 
   .sb-name {
-    font-size: 0.875rem;
+    font-size: 1rem;
     white-space: normal;
     /*
      * As a flex item the name would otherwise refuse to shrink below its
@@ -723,7 +741,23 @@ button.seg-on:hover {
   }
 
   .sb-num {
-    font-size: 2rem;
+    font-size: 2.5rem;
+  }
+}
+
+@media (max-width: 640px) {
+  .match-page {
+    padding: 1rem 0.75rem 2rem;
+  }
+
+  .sb-top {
+    padding: 0.875rem 0.875rem 0;
+  }
+
+  .sb-actions {
+    margin-left: 0;
+    justify-content: flex-start;
+    width: 100%;
   }
 
   .sb-when {
@@ -749,5 +783,12 @@ button.seg-on:hover {
 
   .admin-tools-note {
     display: none;
+  }
+}
+
+/* Long single-word names would split mid-word at 1rem on the narrowest phones. */
+@media (max-width: 350px) {
+  .sb-name {
+    font-size: 0.875rem;
   }
 }

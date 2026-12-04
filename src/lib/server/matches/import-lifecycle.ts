@@ -79,6 +79,7 @@ type MapInput = {
 
 type MatchRow = {
   id: string
+  best_of: number
   team_a_id: string
   team_b_id: string
   metadata: Record<string, unknown> | null
@@ -174,7 +175,7 @@ export function pickNearestMatch<T extends { scheduled_at: string | null }>(
   }, pool[0])
 }
 
-/** Only Bo3 and Bo5 exist; four or more maps can only be a Bo5. */
+/** CSVs carry no series format. Default a new match to BO3, or BO5 with four or more maps. */
 function inferBestOf(mapCount: number) {
   return mapCount >= 4 ? 5 : 3
 }
@@ -195,6 +196,49 @@ function stripForfeitFromMetadata(meta: Record<string, unknown> | null | undefin
   const rest = { ...(meta as Record<string, unknown>) }
   delete rest.forfeit
   return rest
+}
+
+/** Preserve match metadata saved while maps and stats were being imported. */
+async function saveImportedResult(
+  match: Pick<MatchRow, 'id' | 'metadata'>,
+  result: {
+    team_a_score: number
+    team_b_score: number
+    winner_team_id: string | null
+    stage: string
+  },
+  metadataPatch: Record<string, unknown>
+) {
+  let metadata = match.metadata
+  const failed = 'Failed to update imported match result'
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const update = supabaseAdmin
+      .from('matches')
+      .update({
+        ...result,
+        status: 'completed',
+        ended_at: new Date().toISOString(),
+        metadata: { ...stripForfeitFromMetadata(metadata), ...metadataPatch },
+      })
+      .eq('id', match.id)
+    const { data, error: failure } = await (
+      metadata === null
+        ? update.is('metadata', null)
+        : update.eq('metadata', JSON.stringify(metadata))
+    ).select('id')
+    if (failure) throw error(500, failed)
+    if (data?.length) return
+    if (attempt === 2) break
+
+    const latest = await supabaseAdmin
+      .from('matches')
+      .select('metadata')
+      .eq('id', match.id)
+      .single()
+    if (latest.error || !latest.data) throw error(500, failed)
+    metadata = latest.data.metadata
+  }
+  throw error(409, 'The match was edited during import. Try again.')
 }
 
 /**
@@ -225,7 +269,7 @@ export async function loadTargetMatch(value: unknown): Promise<TargetMatchRow | 
 
   const { data, error: targetError } = await supabaseAdmin
     .from('matches')
-    .select('id, team_a_id, team_b_id, metadata, status, scheduled_at, season_id, stage')
+    .select('id, best_of, team_a_id, team_b_id, metadata, status, scheduled_at, season_id, stage')
     .eq('id', id)
     .maybeSingle()
 
@@ -235,6 +279,84 @@ export async function loadTargetMatch(value: unknown): Promise<TargetMatchRow | 
     throw error(400, 'The selected match does not have both teams set yet')
   }
   return data as TargetMatchRow
+}
+
+type ImportTeam = { id: string; name: string }
+
+async function resolveImportMatch(
+  target: TargetMatchRow | null,
+  teamA: ImportTeam,
+  teamB: ImportTeam,
+  scheduledAt: string
+): Promise<MatchRow | null> {
+  if (target) {
+    const samePair =
+      (target.team_a_id === teamA.id && target.team_b_id === teamB.id) ||
+      (target.team_a_id === teamB.id && target.team_b_id === teamA.id)
+    if (!samePair) {
+      throw error(
+        400,
+        `These maps are ${teamA.name} vs ${teamB.name}, which is not the selected match.`
+      )
+    }
+    return target
+  }
+
+  const { start, end } = resolutionWindow(scheduledAt)
+  const { data, error: failure } = await supabaseAdmin
+    .from('matches')
+    .select('id, best_of, team_a_id, team_b_id, metadata, status, scheduled_at')
+    .or(
+      `and(team_a_id.eq.${teamA.id},team_b_id.eq.${teamB.id}),and(team_a_id.eq.${teamB.id},team_b_id.eq.${teamA.id})`
+    )
+    .gte('scheduled_at', start)
+    .lte('scheduled_at', end)
+  if (failure) throw error(500, 'Failed to check existing matches')
+  return pickNearestMatch(data ?? [], scheduledAt)
+}
+
+/** Existing matches own their format, including formats the import cannot create. */
+export function resolveImportBestOf(
+  match: Pick<MatchRow, 'best_of'> | null,
+  value: unknown,
+  fallback: number
+) {
+  const requested = value == null || value === '' ? null : Number(value)
+  if (match) {
+    if (requested !== null && requested !== match.best_of) {
+      throw error(
+        409,
+        `This match is BO${match.best_of}. Choose its format or change it on the match first.`
+      )
+    }
+    return match.best_of
+  }
+  if (requested === null) return fallback
+  if (![1, 3, 5].includes(requested)) throw error(400, 'Best of must be 1, 3 or 5.')
+  return requested
+}
+
+export type ImportFormat = { matchId: string | null; bestOf: number }
+
+export function assertImportFormat(actual: ImportFormat, expected?: ImportFormat) {
+  if (expected && (expected.matchId !== actual.matchId || expected.bestOf !== actual.bestOf)) {
+    throw error(409, 'The match or its series format changed. Preview the import again.')
+  }
+}
+
+export async function previewImportFormat(
+  target: TargetMatchRow | null,
+  teamA: ImportTeam,
+  teamB: ImportTeam,
+  startedAt: string | null,
+  requested: unknown,
+  mapCount: number
+): Promise<ImportFormat> {
+  const match = await resolveImportMatch(target, teamA, teamB, parseMatchCsvDate(startedAt ?? ''))
+  return {
+    matchId: match?.id ?? null,
+    bestOf: resolveImportBestOf(match, requested, inferBestOf(mapCount)),
+  }
 }
 
 export const POST: RequestHandler = async ({ locals, request }) => {
@@ -254,8 +376,10 @@ export async function importCompletedSeries({
   payload: body,
   adminProfileId,
   announce = false,
+  expectedFormat,
 }: {
   payload: Record<string, unknown>
+  expectedFormat?: ImportFormat
   adminProfileId: string
   /**
    * Post the result to Discord (#match-results, or edit the post already
@@ -295,9 +419,6 @@ export async function importCompletedSeries({
     normalizeOptional(firstMap.sourceFilename) ??
     'match-import'
   const primarySourceFilename = normalizeOptional(firstMap.sourceFilename) ?? 'match.csv'
-  const bestOf = [3, 5].includes(Number(body.bestOf))
-    ? Number(body.bestOf)
-    : inferBestOf(normalizedMaps.length)
 
   // An admin can point the import at a match that already exists (scheduled by
   // hand, or live right now) instead of leaving it to the team + date search —
@@ -352,32 +473,9 @@ export async function importCompletedSeries({
   if (importedTeamA.id === importedTeamB.id)
     throw error(400, 'Teams must resolve to different teams')
 
-  let match: MatchRow | null = null
-  if (targetMatch) {
-    const targetTeams = [targetMatch.team_a_id, targetMatch.team_b_id].sort()
-    const importedTeams = [importedTeamA.id, importedTeamB.id].sort()
-    if (targetTeams[0] !== importedTeams[0] || targetTeams[1] !== importedTeams[1]) {
-      throw error(
-        400,
-        `These maps are ${importedTeamA.name} vs ${importedTeamB.name}, which is not the selected match.`
-      )
-    }
-    match = targetMatch
-  } else {
-    const { start, end } = resolutionWindow(scheduledAt)
-    const { data: existingMatches, error: existingMatchesError } = await supabaseAdmin
-      .from('matches')
-      .select('id, team_a_id, team_b_id, metadata, status, scheduled_at')
-      .or(
-        `and(team_a_id.eq.${importedTeamA.id},team_b_id.eq.${importedTeamB.id}),and(team_a_id.eq.${importedTeamB.id},team_b_id.eq.${importedTeamA.id})`
-      )
-      .gte('scheduled_at', start)
-      .lte('scheduled_at', end)
-
-    if (existingMatchesError) throw error(500, 'Failed to check existing matches')
-
-    match = pickNearestMatch(existingMatches ?? [], scheduledAt)
-  }
+  let match = await resolveImportMatch(targetMatch, importedTeamA, importedTeamB, scheduledAt)
+  const bestOf = resolveImportBestOf(match, body.bestOf, inferBestOf(normalizedMaps.length))
+  assertImportFormat({ matchId: match?.id ?? null, bestOf }, expectedFormat)
   if (!match) {
     const { data: createdMatch, error: createMatchError } = await supabaseAdmin
       .from('matches')
@@ -404,7 +502,7 @@ export async function importCompletedSeries({
           match_import_name_b: teamBName,
         },
       })
-      .select('id, team_a_id, team_b_id, metadata, status, scheduled_at')
+      .select('id, best_of, team_a_id, team_b_id, metadata, status, scheduled_at')
       .single()
 
     if (createMatchError || !createdMatch) throw error(500, 'Failed to create match')
@@ -805,30 +903,22 @@ export async function importCompletedSeries({
 
   await rebuildPlayerMatchStats(match.id)
 
-  const metaBase = stripForfeitFromMetadata(match.metadata as Record<string, unknown> | null)
-
-  const { error: updateMatchError } = await supabaseAdmin
-    .from('matches')
-    .update({
-      best_of: bestOf,
-      status: 'completed',
-      ended_at: new Date().toISOString(),
+  await saveImportedResult(
+    match,
+    {
       team_a_score: seriesTeamAScore,
       team_b_score: seriesTeamBScore,
       winner_team_id: winnerTeamId,
       stage,
-      metadata: {
-        ...metaBase,
-        imported_from_csv: true,
-        has_series_result: true,
-        latest_map_import_batch_id: batchId,
-        imported_map_count: insertedMapIds.length,
-        ...(adminMatchForfeit ? { forfeit: adminMatchForfeit } : {}),
-      },
-    })
-    .eq('id', match.id)
-
-  if (updateMatchError) throw error(500, 'Failed to update imported match result')
+    },
+    {
+      imported_from_csv: true,
+      has_series_result: true,
+      latest_map_import_batch_id: batchId,
+      imported_map_count: insertedMapIds.length,
+      ...(adminMatchForfeit ? { forfeit: adminMatchForfeit } : {}),
+    }
+  )
 
   await endMatchStreams(match.id)
 
@@ -850,6 +940,7 @@ export async function importCompletedSeries({
   return json({
     success: true,
     matchId: match.id,
+    bestOf,
     mapIds: insertedMapIds,
     teamAScore: seriesTeamAScore,
     teamBScore: seriesTeamBScore,
@@ -892,7 +983,6 @@ export async function importNoShowForfeit({
   if (!Number.isInteger(teamBScore) || teamBScore < 0)
     throw error(400, 'teamBScore must be a non-negative integer')
 
-  const bestOf = [3, 5].includes(Number(body.bestOf)) ? Number(body.bestOf) : 3
   const stage = parseImportStage(body.stage)
 
   const seasonId = await resolveTargetSeasonId(body.seasonId)
@@ -922,32 +1012,8 @@ export async function importNoShowForfeit({
   }
 
   const targetMatch = await loadTargetMatch(body.targetMatchId)
-  let match: MatchRow | null = null
-  if (targetMatch) {
-    const targetTeams = [targetMatch.team_a_id, targetMatch.team_b_id].sort()
-    const importedTeams = [importedTeamA.id, importedTeamB.id].sort()
-    if (targetTeams[0] !== importedTeams[0] || targetTeams[1] !== importedTeams[1]) {
-      throw error(
-        400,
-        `These maps are ${importedTeamA.name} vs ${importedTeamB.name}, which is not the selected match.`
-      )
-    }
-    match = targetMatch
-  } else {
-    const { start, end } = resolutionWindow(scheduledAt)
-    const { data: existingMatches, error: existingMatchesError } = await supabaseAdmin
-      .from('matches')
-      .select('id, team_a_id, team_b_id, metadata, status, scheduled_at')
-      .or(
-        `and(team_a_id.eq.${importedTeamA.id},team_b_id.eq.${importedTeamB.id}),and(team_a_id.eq.${importedTeamB.id},team_b_id.eq.${importedTeamA.id})`
-      )
-      .gte('scheduled_at', start)
-      .lte('scheduled_at', end)
-
-    if (existingMatchesError) throw error(500, 'Failed to check existing matches')
-
-    match = pickNearestMatch(existingMatches ?? [], scheduledAt)
-  }
+  let match = await resolveImportMatch(targetMatch, importedTeamA, importedTeamB, scheduledAt)
+  const bestOf = resolveImportBestOf(match, body.bestOf, 3)
   if (!match) {
     const { data: createdMatch, error: createMatchError } = await supabaseAdmin
       .from('matches')
@@ -974,7 +1040,7 @@ export async function importNoShowForfeit({
           match_import_name_b: teamBName,
         },
       })
-      .select('id, team_a_id, team_b_id, metadata, status, scheduled_at')
+      .select('id, best_of, team_a_id, team_b_id, metadata, status, scheduled_at')
       .single()
 
     if (createMatchError || !createdMatch) throw error(500, 'Failed to create match')
@@ -1017,7 +1083,7 @@ export async function writeNoShowForfeit(
     announce?: boolean
   }
 ) {
-  const { winnerTeamId, bestOf, stage, displayName, adminProfileId, announce = false } = opts
+  const { winnerTeamId, stage, displayName, adminProfileId, announce = false } = opts
   const canonicalAScore = opts.teamAScore
   const canonicalBScore = opts.teamBScore
   if (winnerTeamId !== match.team_a_id && winnerTeamId !== match.team_b_id) {
@@ -1039,34 +1105,26 @@ export async function writeNoShowForfeit(
 
   await rebuildPlayerMatchStats(match.id)
 
-  const metaBase = stripForfeitFromMetadata(match.metadata as Record<string, unknown> | null)
   const forfeitingTeamId = winnerTeamId === match.team_a_id ? match.team_b_id : match.team_a_id
-
-  const { error: updateMatchError } = await supabaseAdmin
-    .from('matches')
-    .update({
-      best_of: bestOf,
-      status: 'completed',
-      ended_at: new Date().toISOString(),
+  await saveImportedResult(
+    match,
+    {
       team_a_score: canonicalAScore,
       team_b_score: canonicalBScore,
       winner_team_id: winnerTeamId,
       stage,
-      metadata: {
-        ...metaBase,
-        imported_from_csv: true,
-        has_series_result: true,
-        import_display_name: displayName,
-        forfeit: {
-          kind: 'no_show',
-          forfeiting_team_id: forfeitingTeamId,
-          ...(opts.reason ? { reason: opts.reason } : {}),
-        },
+    },
+    {
+      imported_from_csv: true,
+      has_series_result: true,
+      import_display_name: displayName,
+      forfeit: {
+        kind: 'no_show',
+        forfeiting_team_id: forfeitingTeamId,
+        ...(opts.reason ? { reason: opts.reason } : {}),
       },
-    })
-    .eq('id', match.id)
-
-  if (updateMatchError) throw error(500, 'Failed to update forfeit match')
+    }
+  )
 
   await endMatchStreams(match.id)
 

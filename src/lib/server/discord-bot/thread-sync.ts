@@ -1,7 +1,7 @@
 import { env } from '$env/dynamic/private'
 import { supabaseAdmin } from '$lib/supabase/admin'
 import { resolveTargetSeasonId } from '$lib/server/seasons/resolve'
-import { saveMatchVeto } from '$lib/server/matches/reports'
+import { loadVetoImportState, updateImportedVeto } from '$lib/server/matches/veto'
 import {
   createForumThread,
   discordConfig,
@@ -262,18 +262,6 @@ export async function saveCursor(row: Partial<CursorRow> & { thread_id: string }
     .from(CURSORS)
     .upsert({ ...row, updated_at: new Date().toISOString() })
   if (error) throw new Error(`Failed to save thread state: ${error.message}`)
-}
-
-/** The veto on the match now, as the match page stores it. */
-export async function loadMatchVeto(matchId: string): Promise<string[] | null> {
-  const { data: match } = await supabaseAdmin
-    .from('matches')
-    .select('metadata')
-    .eq('id', matchId)
-    .maybeSingle()
-  if (!match) return null
-  const metadata = (match.metadata as Record<string, unknown> | null) ?? {}
-  return Array.isArray(metadata.map_vetoes) ? (metadata.map_vetoes as string[]) : []
 }
 
 type NamedTeam = { name: string; tag: string | null }
@@ -611,6 +599,9 @@ async function syncPairing(
     return stored ? { ...stored, team_ids: current } : undefined
   }
 
+  const cursor = stored?.match_id === match.id ? stored : undefined
+  await clearPreviousPairingVeto(match.id, cursor?.imported_lines)
+
   const removed = await teamNames(previous.filter((id) => !current.includes(id)))
   const notice = await sendMessage(
     config,
@@ -618,11 +609,6 @@ async function syncPairing(
     opponentChangedMessage(removed, match, matchUrl(origin, match.id))
   )
 
-  const cursor = stored?.match_id === match.id ? stored : undefined
-  const veto = await loadMatchVeto(match.id)
-  if (veto && veto.length > 0 && sameLines(veto, cursor?.imported_lines)) {
-    await saveMatchVeto(match.id, [])
-  }
   if (cursor?.pending_message_id) {
     await editMessage(
       config,
@@ -641,6 +627,22 @@ async function syncPairing(
   }
   await saveCursor({ thread_id: thread.id, ...reset })
   return stored ? { ...stored, ...reset } : undefined
+}
+
+/** Keep the old cursor until the bot's log is gone or another source owns it. */
+export async function clearPreviousPairingVeto(
+  matchId: string,
+  imported: string[] | null | undefined
+) {
+  if (!imported?.length) return
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const current = await loadVetoImportState(matchId)
+    if (!current || current.source === 'site' || !sameLines(current.lines, imported)) return
+    if (await updateImportedVeto(matchId, current, [])) return
+  }
+  throw new Error(
+    "The previous pairing's veto changed during cleanup. Will retry on the next sync."
+  )
 }
 
 /** Post why, then lock and archive the thread; the sync stops reading it. */
@@ -730,7 +732,7 @@ async function syncThreadVeto(
 ) {
   // State kept for another match (the thread was re-linked) doesn't apply.
   const cursor = stored?.match_id === matchId ? stored : undefined
-  const current = await loadMatchVeto(matchId)
+  const current = await loadVetoImportState(matchId)
   if (current == null) return // The match is gone.
 
   const [messages, shorthand] = await Promise.all([
@@ -745,7 +747,8 @@ async function syncThreadVeto(
   const next = veto?.lines ?? []
   const lastImported = cursor?.imported_lines ?? null
   const action = planVeto({
-    current,
+    current: current.lines,
+    siteOwned: current.source === 'site',
     lastImported,
     pending: cursor?.pending_lines,
     dismissed: cursor?.dismissed_lines,
@@ -761,7 +764,7 @@ async function syncThreadVeto(
   }
 
   if (action === 'save') {
-    await saveMatchVeto(matchId, next)
+    if (!(await updateImportedVeto(matchId, current, next))) return
     report.vetoes++
     await saveCursor({ ...base, ...NO_PROMPT, imported_lines: next })
     await sendMessage(config, threadId, vetoSavedMessage(next, matchUrl(origin, matchId)))

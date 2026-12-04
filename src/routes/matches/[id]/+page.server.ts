@@ -1,4 +1,4 @@
-import { error } from '@sveltejs/kit'
+import { error, isHttpError } from '@sveltejs/kit'
 import { joinDescription, leagueTime, type PageMeta } from '$lib/meta'
 import { supabaseAdmin } from '$lib/supabase/admin'
 import { average, sum, weightedAverage } from '$lib/server/math'
@@ -8,11 +8,13 @@ import { loadCommentThread } from '$lib/server/comments'
 import { getViewerProfileId } from '$lib/server/auth/viewer'
 import { getSeasonStandingsRanks } from '$lib/server/leaderboard/ranks'
 import { getMatchReportState } from '$lib/server/matches/reports'
+import { loadVeto, loadVetoMatch, loadVetoRosters, vetoActorFor } from '$lib/server/matches/veto'
+import { importedVetoLines } from '$lib/matches/veto'
 import {
   getValorantMapLookup,
   mapThumbFor,
   parseVetoLine,
-  type VetoStep,
+  resolveVetoActions,
 } from '$lib/server/valorant/maps'
 import {
   loadRosterSets,
@@ -66,8 +68,8 @@ export const load = async ({ params, locals }: { params: { id: string }; locals:
     .eq('id', matchId)
     .maybeSingle()
 
-  if (matchError || !match) throw error(404, 'Match not found')
-  if (match.approval_status !== 'approved') throw error(404, 'Match not found')
+  if (matchError) throw error(500, 'Failed to load match')
+  if (match?.approval_status !== 'approved') throw error(404, 'Match not found')
 
   const { data: streams } = await supabaseAdmin
     .from('match_streams')
@@ -369,32 +371,64 @@ export const load = async ({ params, locals }: { params: { id: string }; locals:
 
   const hasRealStats = totalStats.length > 0
 
-  const comments = await loadCommentThread('match', matchId, {
-    includeReportCounts: isAdmin,
-    viewerProfileId,
-  })
-  const seeds = await getSeasonStandingsRanks((match as { season_id?: string | null }).season_id)
-  // The captain result-submission panel; null for anyone who can't submit.
-  const report = await getMatchReportState(viewerProfileId, match).catch((err) => {
-    console.error('Failed to load match report state:', err)
-    return null
-  })
+  const seasonId = match.season_id
+  const legacyFallback = importedVetoLines(matchMeta)
+  // The veto, and for captains (or stand-ins) and admins their team and the stand-in rosters.
+  const vetoRequest = loadVetoMatch(matchId)
+    .then(async (vetoMatch) => {
+      const viewer = async () => {
+        const actor = viewerProfileId ? await vetoActorFor(viewerProfileId, vetoMatch) : null
+        const rosters = isAdmin || actor?.captainTeamId ? await loadVetoRosters(vetoMatch) : {}
+        return { ...actor, rosters }
+      }
+      const actor = await viewer().catch((err) => {
+        console.error('Failed to load veto viewer:', err)
+        return { teamId: null, captainTeamId: null, rosters: {} }
+      })
+      return {
+        ...loadVeto(vetoMatch),
+        viewer: actor,
+        hasRun: vetoMatch.veto_run !== null,
+      }
+    })
+    .catch((err) => {
+      if (!isHttpError(err, 503)) console.error('Failed to load the veto:', err)
+      return null
+    })
+  const [comments, seeds, vetoRead, report, mapLookup] = await Promise.all([
+    loadCommentThread('match', matchId, { includeReportCounts: isAdmin, viewerProfileId }),
+    getSeasonStandingsRanks(seasonId),
+    vetoRequest,
+    getMatchReportState(viewerProfileId, match).catch((err) => {
+      console.error('Failed to load match report state:', err)
+      return null
+    }),
+    vetoRequest.then((state) =>
+      state?.veto ||
+      state?.completed ||
+      (state?.legacy ?? legacyFallback).length ||
+      normalizedMapsWithForfeitNames.some((map) => map.map_name)
+        ? getValorantMapLookup()
+        : new Map()
+    ),
+  ])
 
-  // Resolve each free-text veto line to a Valorant map + its art, so the page
-  // can show the maps rather than a list of strings. Only fetched when a veto
-  // exists; unrecognized lines keep their text and simply render without art.
-  const rawVetoes = Array.isArray(matchMeta?.map_vetoes) ? (matchMeta.map_vetoes as string[]) : []
-  // The same lookup gives each played map its art for the scoreboard's map strip.
-  let mapVetoes: VetoStep[] = []
-  let mapsWithArt = normalizedMapsWithForfeitNames.map((m) => ({
-    ...m,
-    map_image: null as string | null,
+  const vetoState = vetoRead && { revision: vetoRead.revision, veto: vetoRead.veto }
+  const vetoArt = Object.fromEntries(
+    (vetoState?.veto?.pool ?? []).map((map) => [map, mapThumbFor(mapLookup, map)])
+  )
+  const teamNames = [match.team_a, match.team_b].flat()
+  const mapVetoes = vetoRead?.completed
+    ? resolveVetoActions(
+        vetoRead.completed,
+        (id) => teamNames.find((team) => team?.id === id)?.name ?? 'Team',
+        mapLookup
+      )
+    : (vetoRead?.legacy ?? legacyFallback).map((line) => parseVetoLine(line, mapLookup))
+  const mapsWithArt = normalizedMapsWithForfeitNames.map((map) => ({
+    ...map,
+    map_image: mapThumbFor(mapLookup, map.map_name),
   }))
-  if (rawVetoes.length > 0 || mapsWithArt.some((m) => m.map_name)) {
-    const mapLookup = await getValorantMapLookup()
-    mapVetoes = rawVetoes.map((line) => parseVetoLine(line, mapLookup))
-    mapsWithArt = mapsWithArt.map((m) => ({ ...m, map_image: mapThumbFor(mapLookup, m.map_name) }))
-  }
 
   // Link preview: the score once played, otherwise when it is on.
   const metaTeamA = Array.isArray(match.team_a) ? match.team_a[0] : match.team_a
@@ -440,8 +474,18 @@ export const load = async ({ params, locals }: { params: { id: string }; locals:
     meta,
     viewer: { isAdmin, profileId: viewerProfileId },
     report,
+    siteVeto: vetoRead?.completed
+      ? ('complete' as const)
+      : vetoRead?.hasRun
+        ? ('unfinished' as const)
+        : null,
     comments,
     seeds,
+    vetoState,
+    vetoTeamId: vetoRead?.viewer.teamId ?? null,
+    vetoCaptainTeamId: vetoRead?.viewer.captainTeamId ?? null,
+    vetoRosters: vetoRead?.viewer.rosters ?? {},
+    vetoArt,
     match: {
       ...match,
       team_a: match.team_a

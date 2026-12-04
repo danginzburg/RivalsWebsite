@@ -121,27 +121,6 @@ async function idsImportedElsewhere(ids: string[], matchId: string) {
   )
 }
 
-/** Save the veto log onto the match. Display-only, so it never waits for review. */
-export async function saveMatchVeto(matchId: string, vetoLines: string[]) {
-  const { data: current, error: loadError } = await supabaseAdmin
-    .from('matches')
-    .select('metadata')
-    .eq('id', matchId)
-    .maybeSingle()
-  if (loadError || !current) throw error(500, 'Failed to load the match for the veto')
-
-  const { error: updateError } = await supabaseAdmin
-    .from('matches')
-    .update({
-      metadata: {
-        ...((current.metadata as Record<string, unknown> | null) ?? {}),
-        map_vetoes: vetoLines,
-      },
-    })
-    .eq('id', matchId)
-  if (updateError) throw error(500, 'Failed to save the veto')
-}
-
 export function parseVetoText(value: unknown): string[] {
   if (typeof value !== 'string' || !value.trim()) return []
   return normalizeVetoLines(value.split(/\r?\n/))
@@ -283,7 +262,7 @@ export async function applySeriesForfeit(
   if (!match.team_a_id || !match.team_b_id) {
     throw error(400, 'This match does not have both teams set yet.')
   }
-  const bestOf = [3, 5].includes(Number(match.best_of)) ? Number(match.best_of) : 3
+  const bestOf = [1, 3, 5].includes(Number(match.best_of)) ? Number(match.best_of) : 3
   const winsNeeded = Math.floor(bestOf / 2) + 1
   const winnerIsA = forfeit.winnerTeamId === match.team_a_id
   const result = await writeNoShowForfeit(

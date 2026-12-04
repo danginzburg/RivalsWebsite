@@ -114,7 +114,7 @@ export const POST: RequestHandler = async ({ locals, request, url }) => {
 
   if (!teamAId || !teamBId) throw error(400, 'teamAId and teamBId are required')
   if (teamAId === teamBId) throw error(400, 'Teams must be different')
-  if (![3, 5].includes(bestOf)) throw error(400, 'bestOf must be one of 3 or 5')
+  if (![1, 3, 5].includes(bestOf)) throw error(400, 'bestOf must be one of 1, 3 or 5')
 
   const { data: teams, error: teamsError } = await supabaseAdmin
     .from('teams')

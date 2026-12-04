@@ -2,7 +2,12 @@ import { error, json, type RequestHandler } from '@sveltejs/kit'
 
 import { requireAdmin } from '$lib/server/auth/profile'
 import { enforceRateLimit } from '$lib/server/rate-limit'
-import { loadTargetMatch } from '$lib/server/matches/import-lifecycle'
+import {
+  assertImportFormat,
+  loadTargetMatch,
+  previewImportFormat,
+  resolveImportBestOf,
+} from '$lib/server/matches/import-lifecycle'
 import {
   commitRiotSeries,
   parseForfeitMap,
@@ -33,6 +38,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
   // An import aimed at an existing match (scheduled by hand, or live) takes its
   // teams, season and stage from that match — there is nothing to infer.
   const targetMatch = await loadTargetMatch(body.targetMatchId)
+  if (targetMatch) resolveImportBestOf(targetMatch, body.bestOf, targetMatch.best_of)
   const stage =
     typeof body.stage === 'string' && body.stage.trim() ? body.stage.trim() : targetMatch?.stage
 
@@ -82,15 +88,40 @@ export const POST: RequestHandler = async ({ locals, request }) => {
   }
 
   const { preview } = prepared.series
-  if (dryRun) return json({ success: true, dryRun: true, preview })
+  const format = await previewImportFormat(
+    targetMatch,
+    preview.teamA,
+    preview.teamB,
+    prepared.series.seriesMaps[0].scheduledAt,
+    body.bestOf,
+    prepared.series.seriesMaps.length
+  )
+  if (dryRun) return json({ success: true, dryRun: true, preview: { ...preview, format } })
 
+  const expectedFormat = body.expectedFormat
+  if (
+    expectedFormat !== undefined &&
+    (!expectedFormat ||
+      !Number.isInteger(expectedFormat.bestOf) ||
+      (expectedFormat.matchId !== null && typeof expectedFormat.matchId !== 'string'))
+  ) {
+    throw error(400, 'Invalid preview format.')
+  }
+
+  assertImportFormat(format, expectedFormat)
   const result = await commitRiotSeries(prepared.series, {
     stage: stage as string,
     bestOf: body.bestOf,
+    expectedFormat: format,
     targetMatchId: targetMatch?.id ?? null,
     importerProfileId: admin.id,
     announce: true,
   })
 
-  return json({ success: true, dryRun: false, preview, result })
+  return json({
+    success: true,
+    dryRun: false,
+    preview: { ...preview, format: { matchId: result.matchId, bestOf: result.bestOf } },
+    result,
+  })
 }

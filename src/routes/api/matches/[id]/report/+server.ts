@@ -13,8 +13,8 @@ import {
   isMatchConcluded,
   loadReportableMatch,
   parseVetoText,
-  saveMatchVeto,
 } from '$lib/server/matches/reports'
+import { loadWritableMatchVeto, saveMatchVeto } from '$lib/server/matches/veto-metadata'
 import { inBackground, postAdminAlert } from '$lib/server/discord/announce'
 
 const NOTE_MAX = 1000
@@ -46,6 +46,7 @@ export const POST: RequestHandler = async ({ locals, params, request }) => {
   const dryRun = body.dryRun === true
   const trackerInput = typeof body.input === 'string' ? body.input.trim() : ''
   const vetoLines = parseVetoText(body.veto)
+  const vetoVersion = vetoLines.length > 0 ? await loadWritableMatchVeto(match.id) : null
   const forfeitMap = parseForfeitMap(body.forfeitMap)
   const note =
     typeof body.note === 'string' && body.note.trim() ? body.note.trim().slice(0, NOTE_MAX) : null
@@ -66,7 +67,7 @@ export const POST: RequestHandler = async ({ locals, params, request }) => {
         willApply: false,
       })
     }
-    if (vetoLines.length > 0) await saveMatchVeto(match.id, vetoLines)
+    if (vetoVersion) await saveMatchVeto(match.id, vetoVersion, vetoLines)
     const { data: report, error: insertError } = await supabaseAdmin
       .from('match_reports')
       .insert({
@@ -108,9 +109,9 @@ export const POST: RequestHandler = async ({ locals, params, request }) => {
   }
 
   if (!trackerInput && !forfeitMap) {
-    if (vetoLines.length === 0) throw error(400, 'Paste the veto log or the tracker links.')
+    if (!vetoVersion) throw error(400, 'Paste the veto log or the tracker links.')
     if (dryRun) return json({ success: true, dryRun: true, vetoLines })
-    await saveMatchVeto(match.id, vetoLines)
+    await saveMatchVeto(match.id, vetoVersion, vetoLines)
     return json({ success: true, outcome: 'veto_saved', vetoLines })
   }
 
@@ -141,7 +142,7 @@ export const POST: RequestHandler = async ({ locals, params, request }) => {
     })
   }
 
-  if (vetoLines.length > 0) await saveMatchVeto(match.id, vetoLines)
+  if (vetoVersion) await saveMatchVeto(match.id, vetoVersion, vetoLines)
 
   const baseRow = {
     match_id: match.id,

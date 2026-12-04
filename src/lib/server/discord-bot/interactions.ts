@@ -21,11 +21,10 @@ import {
   setTimeConfirmation,
   setTimeProblem,
 } from './set-time'
-import { saveMatchVeto } from '$lib/server/matches/reports'
+import { loadVetoImportState, updateImportedVeto } from '$lib/server/matches/veto'
 import {
   linkThreadToMatch,
   loadCursor,
-  loadMatchVeto,
   loadOpenMatches,
   NO_PROMPT,
   saveCursor,
@@ -38,7 +37,7 @@ import {
   matchChoiceLabel,
   parseTimeButtonId,
   parseVetoButtonId,
-  sameLines,
+  canReplaceVeto,
   timeProposalClosed,
   timeProposalMessage,
   vetoPromptClosed,
@@ -754,13 +753,15 @@ async function answerVetoPrompt(interaction: Interaction): Promise<InteractionRe
     return closePrompt(vetoPromptClosed('kept', userId))
   }
 
-  const current = await loadMatchVeto(cursor.match_id)
-  // An admin typed a veto on the site since the prompt went up: theirs stands.
-  if (current == null || (current.length > 0 && !sameLines(current, cursor.imported_lines))) {
+  const current = await loadVetoImportState(cursor.match_id)
+  if (
+    !current ||
+    !canReplaceVeto(current.lines, cursor.imported_lines, current.source === 'site') ||
+    !(await updateImportedVeto(cursor.match_id, current, pending))
+  ) {
     await saveCursor({ ...cursor, ...NO_PROMPT })
     return closePrompt(vetoPromptClosed('withdrawn', null))
   }
-  await saveMatchVeto(cursor.match_id, pending)
   await saveCursor({ ...cursor, ...NO_PROMPT, imported_lines: pending })
   return closePrompt(vetoPromptClosed('updated', userId, pending))
 }

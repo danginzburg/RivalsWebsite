@@ -35,12 +35,14 @@
     teamA,
     teamB,
     hasStats,
+    siteVeto,
     report,
   }: {
     matchId: string
     teamA: Team
     teamB: Team
     hasStats: boolean
+    siteVeto: 'complete' | 'unfinished' | null
     report: ReportState
   } = $props()
 
@@ -68,7 +70,10 @@
     willApply: boolean
   } | null>(null)
 
-  const vetoPreview = $derived(veto.trim() ? normalizeVetoLines(veto.split(/\r?\n/)) : [])
+  const siteVetoComplete = $derived(siteVeto === 'complete')
+  const vetoPreview = $derived(
+    !siteVetoComplete && veto.trim() ? normalizeVetoLines(veto.split(/\r?\n/)) : []
+  )
   const hasLinks = $derived(links.trim().length > 0)
   const canSend = $derived(
     busy === null &&
@@ -103,7 +108,7 @@
     }
     return {
       dryRun,
-      veto,
+      veto: siteVetoComplete ? '' : veto,
       input: links,
       ...(note.trim() ? { note: note.trim() } : {}),
       ...(ffEnabled
@@ -131,6 +136,7 @@
       const body = await res.json().catch(() => ({}))
       if (!res.ok) {
         errorMessage = body?.message ?? `Something went wrong (${res.status}).`
+        if (res.status === 409) await invalidateAll()
         return
       }
       if (dryRun) {
@@ -220,31 +226,38 @@
       {/if}
 
       <p class="admin-hint">
-        Paste the veto bot's log and the tracker.gg link for each map. A normal series goes through
-        automatically; a forfeited map or series, a note, or anything that doesn't line up is
-        checked by an admin first.
+        {siteVetoComplete
+          ? 'Paste the tracker.gg link for each map.'
+          : "Paste the veto bot's log and the tracker.gg link for each map."} A normal series goes through
+        automatically; a forfeited map or series, a note, or anything that doesn't line up is checked
+        by an admin first.
         {#if hasStats}
           This match already has stats, so a new submission will go to an admin.
         {/if}
       </p>
 
       <div class="fields">
-        <label class="admin-label">
-          Veto log
-          <textarea
-            bind:value={veto}
-            rows="4"
-            class="admin-textarea text-xs"
-            placeholder="Paste the veto bot's log as-is"
-            disabled={busy !== null}
-          ></textarea>
-        </label>
-        {#if vetoPreview.length > 0}
-          <ol class="veto-preview">
-            {#each vetoPreview as line, i (i)}
-              <li>{line}</li>
-            {/each}
-          </ol>
+        {#if !siteVetoComplete}
+          <label class="admin-label">
+            Veto log
+            <textarea
+              bind:value={veto}
+              rows="4"
+              class="admin-textarea text-xs"
+              placeholder="Paste the veto bot's log as-is"
+              disabled={busy !== null}
+            ></textarea>
+            {#if siteVeto === 'unfinished'}
+              <span class="admin-hint">Submitting a log replaces the unfinished site veto.</span>
+            {/if}
+          </label>
+          {#if vetoPreview.length > 0}
+            <ol class="veto-preview">
+              {#each vetoPreview as line, i (i)}
+                <li>{line}</li>
+              {/each}
+            </ol>
+          {/if}
         {/if}
 
         <label class="check">

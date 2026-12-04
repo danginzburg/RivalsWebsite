@@ -1,5 +1,6 @@
 <script lang="ts">
   import './layout.css'
+  import { page } from '$app/state'
   import favicon from '$lib/assets/rivals_logo.webp'
   import Header from '$lib/components/Header.svelte'
   import BugReportButton from '$lib/components/BugReportButton.svelte'
@@ -36,4 +37,4 @@
   </main>
 </div>
 
-<BugReportButton signedIn={Boolean(data.user)} />
+<BugReportButton signedIn={Boolean(data.user)} inline={page.route.id === '/dev/veto-demo'} />
