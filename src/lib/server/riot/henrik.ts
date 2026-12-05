@@ -212,7 +212,41 @@ export async function fetchAccount(
   }
 
   accountCache.set(key, account)
+  if (account.region) regionCache.set(account.puuid, account.region.toLowerCase())
   return account
+}
+
+/** An account's shard barely ever moves, so a day's cache is safe. */
+const regionCache = new TtlCache<string>({ ttlMs: 24 * 60 * 60_000, maxEntries: 2000 })
+
+/** Shards HenrikDev's MMR endpoints accept. */
+const MMR_REGIONS = new Set(['na', 'eu', 'ap', 'kr', 'latam', 'br'])
+
+/**
+ * The shard a PUUID plays on. Rank data lives per shard, so asking NA for an
+ * EU player's rank finds nothing. Falls back to `na` when the account lookup
+ * gives no usable region.
+ */
+export async function fetchRegionByPuuid(puuid: string, opts: LookupOptions = {}): Promise<string> {
+  const cached = regionCache.get(puuid)
+  if (cached) return cached
+
+  let region = 'na'
+  try {
+    const data = await request<AccountPayload>(
+      `/v1/by-puuid/account/${encodeURIComponent(puuid)}`,
+      opts
+    )
+    const raw = (data.region ?? '').toLowerCase()
+    if (MMR_REGIONS.has(raw)) region = raw
+  } catch (err) {
+    // An unknown PUUID gets the default; anything else (rate limit, outage)
+    // is the caller's to handle.
+    if (!(err instanceof RiotLookupError) || err.status !== 404) throw err
+  }
+
+  regionCache.set(puuid, region)
+  return region
 }
 
 function toRiotRank(data: MmrV3Payload): RiotRank {
@@ -274,7 +308,8 @@ const puuidRankCache = new TtlCache<RankLookup>({ ttlMs: 5 * 60_000, maxEntries:
 /**
  * Rank by PUUID — the identity stored when a player links their account. It
  * survives Riot name changes, so it is preferred over the name#tag on a signup.
- * The league is NA-only, so the region is fixed.
+ * The rank is read from the account's own shard, so players on other servers
+ * resolve too.
  */
 export async function fetchRankByPuuid(
   puuid: string,
@@ -283,9 +318,13 @@ export async function fetchRankByPuuid(
   const cached = puuidRankCache.get(puuid)
   if (cached) return cached
 
+  const region = await fetchRegionByPuuid(puuid, opts)
   let data: MmrV3Payload | null = null
   try {
-    data = await request<MmrV3Payload>(`/v3/by-puuid/mmr/na/pc/${encodeURIComponent(puuid)}`, opts)
+    data = await request<MmrV3Payload>(
+      `/v3/by-puuid/mmr/${encodeURIComponent(region)}/pc/${encodeURIComponent(puuid)}`,
+      opts
+    )
   } catch (err) {
     // A 404 here means no competitive record, not a missing account — the
     // PUUID came from a verified link.
@@ -316,8 +355,9 @@ export async function fetchStoredMmrHistory(
   if (cached) return cached
   let history: StoredMmrEntry[]
   try {
+    const region = await fetchRegionByPuuid(puuid, opts)
     const data = await request<StoredMmrEntry[] | { history?: StoredMmrEntry[] }>(
-      `/v2/by-puuid/stored-mmr-history/na/pc/${encodeURIComponent(puuid)}`,
+      `/v2/by-puuid/stored-mmr-history/${encodeURIComponent(region)}/pc/${encodeURIComponent(puuid)}`,
       opts
     )
     history = Array.isArray(data) ? data : (data.history ?? [])

@@ -4,6 +4,8 @@ import {
   type ScoringOptions,
   type StandingsAdjustment,
   type StandingsMatch,
+  WEEK_MS,
+  weekStart,
 } from '$lib/server/leaderboard/compute'
 
 /**
@@ -14,8 +16,6 @@ import {
  * only to the newest point: that point then matches the table the team page
  * shows, and the earlier ones read "from the matches as they stood".
  */
-
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000
 
 export type RankPoint = {
   /** ISO date (YYYY-MM-DD) of the last day the point covers. */
@@ -40,13 +40,6 @@ export type RankPoint = {
 
 export type DatedStandingsMatch = StandingsMatch & { at: string | null }
 
-/** Monday 00:00 UTC of the week holding `ms`. */
-function weekStart(ms: number): number {
-  const d = new Date(ms)
-  const day = (d.getUTCDay() + 6) % 7
-  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - day)
-}
-
 export function weeklyRanks(
   teamId: string,
   teams: Array<{ id: string; name: string; group?: string | null }>,
@@ -58,7 +51,7 @@ export function weeklyRanks(
 ): RankPoint[] {
   if (!teams.some((t) => t.id === teamId)) return []
   const counted = matches
-    .filter((m) => m.at && countsTowardStandings(m.stage) && !m.out_of_group)
+    .filter((m) => m.at && countsTowardStandings(m.stage))
     .map((m) => ({ ...m, ms: Date.parse(m.at as string) }))
     .filter((m) => Number.isFinite(m.ms) && m.ms <= now)
     .sort((a, b) => a.ms - b.ms)
@@ -102,8 +95,9 @@ export function ranksAsOf(
   scoring: ScoringOptions,
   cutoff: number
 ): Map<string, { rank: number; played: number }> {
+  // Out-of-group games stay in: they carry points.
   const played = matches.filter((m) => {
-    if (!m.at || !countsTowardStandings(m.stage) || m.out_of_group) return false
+    if (!m.at || !countsTowardStandings(m.stage)) return false
     const ms = Date.parse(m.at)
     return Number.isFinite(ms) && ms < cutoff
   })

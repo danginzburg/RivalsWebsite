@@ -36,3 +36,17 @@
   padding-top: 0.3rem;
   padding-bottom: 0.3rem;
 }
+/* On a phone the table scrolls sideways; keep records like 23-12 and the
+   "auto" hints on one line instead of squeezing them into stacks. */
+.standings-table th,
+.standings-table td {
+  white-space: nowrap;
+}
+.standings-table td.wrap {
+  white-space: normal;
+  min-width: 9rem;
+}
+/* The correction form row must wrap normally inside its pinned box. */
+.standings-table .editor {
+  white-space: normal;
+}

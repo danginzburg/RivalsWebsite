@@ -9,8 +9,10 @@
  *   - item       -> bulleted list
  *   1. item      -> numbered list
  *   > text       -> highlighted note
+ *   | a | b |    -> table row; a following |---|---| row makes the first row
+ *                   the header, and | == Title | is a full-width group row
  *
- * Inline syntax: **bold**, *italic*, [link text](https://... or /path).
+ * Inline syntax: **bold**, *italic*, [link text](https://..., /path or #anchor).
  */
 
 export type InlineSegment =
@@ -24,18 +26,71 @@ export type ContentBlock =
   | { type: 'h'; inline: InlineSegment[] }
   | { type: 'note'; lines: InlineSegment[][] }
   | { type: 'ul' | 'ol'; items: InlineSegment[][] }
+  | { type: 'table'; columns: number; head: InlineSegment[][] | null; rows: TableRow[] }
+
+/** A body row (every cell padded to the table's column count) or a full-width group label. */
+export type TableRow =
+  | { type: 'cells'; cells: InlineSegment[][] }
+  | { type: 'group'; inline: InlineSegment[] }
 
 export const FORMAT_HELP = [
   ['### Heading', 'small heading'],
   ['- item', 'bullet list'],
   ['1. item', 'numbered list'],
   ['> text', 'highlighted note'],
+  ['| Week | Dates |', 'table row'],
+  ['|---|---|', 'under the first row: makes it the header'],
+  ['| == Playoffs |', 'full-width group row in a table'],
   ['**bold** / *italic*', 'emphasis'],
   ['[text](https://…)', 'link'],
+  ['[text](#map-veto)', 'link to a rulebook section or ### heading (🔗 on the page copies it)'],
   ['blank line', 'new paragraph'],
 ] as const
 
 const INLINE = /\*\*(.+?)\*\*|\*(.+?)\*|\[([^\]]+)\]\(([^)\s]+)\)/g
+
+/** URL-safe slug: `4.2 Map Veto!` -> `4-2-map-veto`. */
+export function slugify(value: string, max = 80): string {
+  return value
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, max)
+    .replace(/-+$/, '')
+}
+
+const inlineText = (segments: InlineSegment[]) => segments.map((s) => s.text).join('')
+
+/**
+ * Ids for a body's `### headings`, in order, made from their text. Each id is
+ * added to `used`, so a page can pass one set through every body (seeded with
+ * its own anchors) and no two targets ever share an id.
+ */
+export function claimHeadingIds(body: string, used: Set<string>): string[] {
+  return parseContent(body)
+    .filter((block) => block.type === 'h')
+    .map((block) => {
+      const base = slugify(inlineText(block.inline)) || 'heading'
+      let id = base
+      for (let n = 2; used.has(id); n++) id = `${base}-${n}`
+      used.add(id)
+      return id
+    })
+}
+
+/**
+ * Heading ids for every body on a page, keyed like `bodies`, never reusing one
+ * of `reserved` (the page's own anchors) or each other.
+ */
+export function claimPageHeadingIds(
+  bodies: [key: string, body: string][],
+  reserved: string[]
+): Map<string, string[]> {
+  const used = new Set(reserved)
+  return new Map(bodies.map(([key, body]) => [key, claimHeadingIds(body, used)]))
+}
 
 function safeHref(href: string): string | null {
   return /^(https?:\/\/|mailto:|\/|#)/i.test(href) ? href : null
@@ -63,13 +118,49 @@ export function parseInline(source: string): InlineSegment[] {
   return out
 }
 
+/** Cells of a `| a | b |` line; `\|` keeps a literal pipe inside a cell. */
+function splitCells(line: string): string[] {
+  const inner = line.replace(/^\|/, '').replace(/(?<!\\)\|$/, '')
+  return inner.split(/(?<!\\)\|/).map((cell) => cell.replace(/\\\|/g, '|').trim())
+}
+
+const TABLE_SEPARATOR = /^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?$/
+const TABLE_GROUP = /^\|\s*==\s*(.*?)\s*\|?$/
+
+type TableDraft = {
+  type: 'table-draft'
+  head: string[] | null
+  rows: ({ type: 'cells'; cells: string[] } | { type: 'group'; text: string })[]
+}
+
+function finishTable(draft: TableDraft): ContentBlock {
+  const columns = Math.max(
+    1,
+    draft.head?.length ?? 0,
+    ...draft.rows.map((r) => (r.type === 'cells' ? r.cells.length : 0))
+  )
+  const pad = (cells: string[]) =>
+    Array.from({ length: columns }, (_, i) => parseInline(cells[i] ?? ''))
+  return {
+    type: 'table',
+    columns,
+    head: draft.head ? pad(draft.head) : null,
+    rows: draft.rows.map((r) =>
+      r.type === 'group'
+        ? { type: 'group', inline: parseInline(r.text) }
+        : { type: 'cells', cells: pad(r.cells) }
+    ),
+  }
+}
+
 export function parseContent(body: string): ContentBlock[] {
   const blocks: ContentBlock[] = []
   // Held in an object so TypeScript does not narrow it across flush() calls.
-  const open: { block: ContentBlock | null } = { block: null }
+  const open: { block: ContentBlock | TableDraft | null } = { block: null }
 
   const flush = () => {
-    if (open.block) blocks.push(open.block)
+    if (open.block)
+      blocks.push(open.block.type === 'table-draft' ? finishTable(open.block) : open.block)
     open.block = null
   }
 
@@ -86,26 +177,52 @@ export function parseContent(body: string): ContentBlock[] {
     const note = /^>\s?(.*)$/.exec(line)
     const current = open.block
 
+    if (line.startsWith('|')) {
+      const table: TableDraft =
+        current?.type === 'table-draft' ? current : { type: 'table-draft', head: null, rows: [] }
+      if (table !== current) {
+        flush()
+        open.block = table
+      }
+      const group = TABLE_GROUP.exec(line)
+      if (TABLE_SEPARATOR.test(line)) {
+        // Only right under the first row does a separator mean "that row is the header".
+        const first = table.rows[0]
+        if (!table.head && table.rows.length === 1 && first.type === 'cells') {
+          table.head = first.cells
+          table.rows = []
+        }
+      } else if (group) {
+        table.rows.push({ type: 'group', text: group[1] })
+      } else {
+        table.rows.push({ type: 'cells', cells: splitCells(line) })
+      }
+      continue
+    }
+
+    if (current?.type === 'table-draft') flush()
+    const block = open.block as ContentBlock | null
+
     if (heading) {
       flush()
       blocks.push({ type: 'h', inline: parseInline(heading[1]) })
     } else if (bullet || numbered) {
       const type = bullet ? 'ul' : 'ol'
       const item = parseInline((bullet ?? numbered)![1])
-      if ((current?.type === 'ul' || current?.type === 'ol') && current.type === type) {
-        current.items.push(item)
+      if ((block?.type === 'ul' || block?.type === 'ol') && block.type === type) {
+        block.items.push(item)
       } else {
         flush()
         open.block = { type, items: [item] }
       }
     } else if (note) {
-      if (current?.type === 'note') current.lines.push(parseInline(note[1]))
+      if (block?.type === 'note') block.lines.push(parseInline(note[1]))
       else {
         flush()
         open.block = { type: 'note', lines: [parseInline(note[1])] }
       }
-    } else if (current?.type === 'p') {
-      current.lines.push(parseInline(line))
+    } else if (block?.type === 'p') {
+      block.lines.push(parseInline(line))
     } else {
       flush()
       open.block = { type: 'p', lines: [parseInline(line)] }
@@ -117,5 +234,10 @@ export function parseContent(body: string): ContentBlock[] {
 
 /** Plain text of a body, for search matching. */
 export function contentPlainText(body: string): string {
-  return body.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*#>]/g, '')
+  return body
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/^\s*\|?[\s|:-]*-{3,}[\s|:-]*$/gm, '')
+    .replace(/==/g, '')
+    .replace(/\|/g, ' ')
+    .replace(/[*#>]/g, '')
 }

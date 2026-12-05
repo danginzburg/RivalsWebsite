@@ -27,6 +27,22 @@
     type MapPoolMode,
   } from '$lib/seasons/mapPool'
   import AdminSeasonBackfillCheck from './AdminSeasonBackfillCheck.svelte'
+  import { toDatetimeLocal } from '$lib/admin/match-ui'
+
+  /** Calculator state from the saved open time: closed, scheduled, or open. */
+  function calculatorStatus(opensAt: string | null | undefined) {
+    if (!opensAt) return null
+    const at = new Date(opensAt)
+    if (!Number.isFinite(at.getTime())) return null
+    if (at.getTime() <= Date.now()) return { label: 'Calculator open', open: true }
+    const when = at.toLocaleString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    })
+    return { label: `Calculator opens ${when}`, open: false }
+  }
 
   const weekdayOptions = WEEKDAY_LABELS.map((label, day) => ({ value: String(day), label }))
 
@@ -307,6 +323,7 @@
             endsOn: season.ends_on ?? '',
             isActive: Boolean(season.is_active),
             signupsOpen: Boolean(season.signups_open),
+            calculatorOpensAt: toDatetimeLocal(season.calculator_opens_at),
             summary: season.summary ?? '',
             winnerTeamId: season.winner_team_id ?? '',
             runnerUpTeamId: season.runner_up_team_id ?? '',
@@ -327,6 +344,7 @@
             schedule: resolveSeasonSchedule(season.metadata as Record<string, unknown> | null),
           }}
           {@const isResultsExpanded = expandedResultsSeasonId === season.id}
+          {@const calcStatus = calculatorStatus(season.calculator_opens_at)}
           <article
             class="rounded-md border p-3"
             style="border-color: rgba(255,255,255,0.10); background: rgba(0,0,0,0.18);"
@@ -364,6 +382,16 @@
                   style="background: rgba(96,165,250,0.18); color: var(--info);"
                 >
                   Signups open
+                </span>
+              {/if}
+              {#if calcStatus}
+                <span
+                  class="rounded-full px-2 py-1 text-xs font-bold"
+                  style={calcStatus.open
+                    ? 'background: rgba(74,222,128,0.18); color: var(--good-text);'
+                    : 'background: rgba(250,204,21,0.16); color: var(--gold);'}
+                >
+                  {calcStatus.label}
                 </span>
               {/if}
             </div>
@@ -498,6 +526,48 @@
                   />
                   Signups open
                 </label>
+                <div
+                  class="inline-flex flex-wrap items-center gap-2 text-sm"
+                  style="color: rgba(255,255,255,0.82);"
+                  title="When /team-balance opens to players for this season's signups (your local time). Leave empty to keep it closed; it opens on its own once the time passes. Save to apply."
+                >
+                  Calculator opens
+                  <input
+                    type="datetime-local"
+                    class="admin-input"
+                    style="width: auto;"
+                    aria-label="Calculator opens"
+                    value={state.calculatorOpensAt}
+                    oninput={(e) =>
+                      onSeasonEditChange(season.id, {
+                        ...state,
+                        calculatorOpensAt: (e.currentTarget as HTMLInputElement).value,
+                      })}
+                  />
+                  <button
+                    type="button"
+                    class="admin-btn text-xs"
+                    title="Open it as soon as you save"
+                    onclick={() =>
+                      onSeasonEditChange(season.id, {
+                        ...state,
+                        calculatorOpensAt: toDatetimeLocal(new Date().toISOString()),
+                      })}
+                  >
+                    Now
+                  </button>
+                  {#if state.calculatorOpensAt}
+                    <button
+                      type="button"
+                      class="admin-btn text-xs"
+                      title="Close it to players when you save"
+                      onclick={() =>
+                        onSeasonEditChange(season.id, { ...state, calculatorOpensAt: '' })}
+                    >
+                      Close
+                    </button>
+                  {/if}
+                </div>
                 <label
                   class="inline-flex items-center gap-2 text-sm"
                   style="color: rgba(255,255,255,0.82);"

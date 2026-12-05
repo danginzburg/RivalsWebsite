@@ -306,9 +306,13 @@ export class SignupsAdmin {
    * returned cursor — pausing when the server reports a rate limit — until the
    * list is done or the admin stops it.
    */
-  runSignupBulkImport = async (overwrite: boolean) => {
+  runSignupBulkImport = async (overwrite: boolean, skipManual = false) => {
     const scope = this.signupStatusFilter === 'all' ? '' : `${this.signupStatusFilter} `
-    const warning = overwrite ? '\n\nExisting values will be replaced.' : ''
+    const warning = overwrite
+      ? skipManual
+        ? '\n\nExisting values will be replaced, except for manually adjusted players.'
+        : '\n\nExisting values will be replaced.'
+      : ''
     if (!window.confirm(`Fetch ranks and V26 games from Riot for the ${scope}signups?${warning}`)) {
       return
     }
@@ -338,7 +342,12 @@ export class SignupsAdmin {
       for (;;) {
         const chunkStart = cursor
         const { report, total, nextCursor } = await requestBulkImportChunk(
-          { overwrite, status: this.signupStatusFilter, cursor },
+          {
+            overwrite,
+            skipManual: overwrite && skipManual,
+            status: this.signupStatusFilter,
+            cursor,
+          },
           (line) => {
             if (line.type === 'begin') {
               this.bulkImportProgress = {

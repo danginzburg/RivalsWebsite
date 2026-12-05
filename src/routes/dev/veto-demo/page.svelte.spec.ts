@@ -18,6 +18,7 @@ it('keeps captain roles distinct when their display names match', async () => {
     activeSeasonKind: 'rivals',
     hasActivePickem: false,
     signupsOpen: false,
+    calculatorOpen: false,
     rulebookPublished: false,
     faqPublished: false,
     unreadNotifications: 0,

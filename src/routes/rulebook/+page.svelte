@@ -3,7 +3,7 @@
   import PageHeading from '$lib/components/PageHeading.svelte'
   import ContentBody from '$lib/components/content/ContentBody.svelte'
   import { BookOpen } from 'lucide-svelte'
-  import { contentPlainText } from '$lib/content/format'
+  import { claimPageHeadingIds, contentPlainText } from '$lib/content/format'
   import type { PageProps } from './$types'
 
   let { data }: PageProps = $props()
@@ -22,6 +22,26 @@
           })),
       }))
   )
+
+  /**
+   * Ids for `### headings` inside bodies, keyed by intro/section key. One set
+   * runs through the whole page, seeded with every section anchor, so a heading
+   * never takes an id a section (or another heading) already has. Built from
+   * the unfiltered list, so ids stay put while searching.
+   */
+  const headingIds = $derived.by(() => {
+    const all = sections.flatMap((s) => [
+      s,
+      ...s.subsections.flatMap((sub) => [sub, ...sub.subsections]),
+    ])
+    return claimPageHeadingIds(
+      [
+        ['intro', data.rulebook.intro],
+        ...all.map((item) => [item.key, item.body] as [string, string]),
+      ],
+      all.map((item) => item.anchor)
+    )
+  })
 
   let activeId = $state<string>('')
   let search = $state('')
@@ -122,7 +142,9 @@
       <input bind:value={search} class="rulebook-search" placeholder="Search the rulebook..." />
 
       {#if data.rulebook.intro.trim() && !search.trim()}
-        <div class="rule-intro"><ContentBody body={data.rulebook.intro} /></div>
+        <div class="rule-intro">
+          <ContentBody body={data.rulebook.intro} headingIds={headingIds.get('intro')} />
+        </div>
       {/if}
 
       {#if sections.length === 0}
@@ -137,7 +159,7 @@
               {section.title}
             </h2>
             {#if section.body.trim()}
-              <ContentBody body={section.body} />
+              <ContentBody body={section.body} headingIds={headingIds.get(section.key)} />
             {/if}
             {#each section.subsections as sub (sub.key)}
               <div id={sub.anchor} class="rule-subsection">
@@ -146,7 +168,7 @@
                   {sub.title}
                 </h3>
                 {#if sub.body.trim()}
-                  <ContentBody body={sub.body} />
+                  <ContentBody body={sub.body} headingIds={headingIds.get(sub.key)} />
                 {/if}
                 {#each sub.subsections as clause (clause.key)}
                   <div id={clause.anchor} class="rule-clause">
@@ -155,7 +177,7 @@
                       {clause.title}
                     </h4>
                     {#if clause.body.trim()}
-                      <ContentBody body={clause.body} />
+                      <ContentBody body={clause.body} headingIds={headingIds.get(clause.key)} />
                     {/if}
                   </div>
                 {/each}

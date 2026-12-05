@@ -25,6 +25,7 @@ const SEASON_COLUMNS = `
   ends_on,
   is_active,
   signups_open,
+  calculator_opens_at,
   metadata,
   logo_path,
   summary,
@@ -151,6 +152,16 @@ export const PATCH: RequestHandler = async ({ locals, request }) => {
       await supabaseAdmin.from('seasons').update({ signups_open: false }).neq('id', id)
     }
     updates.signups_open = signupsOpen
+  }
+
+  // When the team calculator opens to players. The client sends an absolute ISO
+  // time (converted from the admin's local time in the browser) or null to close it.
+  if (body.calculatorOpensAt !== undefined) {
+    const raw = normalizeOptional(body.calculatorOpensAt)
+    if (raw && !Number.isFinite(new Date(raw).getTime())) {
+      throw error(400, 'Calculator open time is not a valid date')
+    }
+    updates.calculator_opens_at = raw ? new Date(raw).toISOString() : null
   }
 
   // Season results are only written when the caller actually sent them.

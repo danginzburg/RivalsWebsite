@@ -89,7 +89,7 @@
     if (draft.points === null || !Number.isFinite(total) || total === pointsBase.total) {
       return pointsBase.bonus
     }
-    const winPoints = data.standings?.awardPoints ? Number(draft.wins || 0) * 3 : 0
+    const winPoints = Number(draft.wins || 0) * (data.standings?.awardPoints ? 3 : 1)
     return total - row.auto.points - winPoints
   }
 
@@ -213,8 +213,8 @@
     }
   }
 
-  /** Table columns: Rank, Team, [Group], [Points], Series, Maps, RD, Correction, edit. */
-  const colCount = $derived(7 + (groups.length ? 1 : 0) + (data.standings?.awardPoints ? 1 : 0))
+  /** Table columns: Rank, Team, [Group], Points, Series, Maps, RD, Correction, edit. */
+  const colCount = $derived(8 + (groups.length ? 1 : 0))
 
   const unassignedCount = $derived(
     groups.length ? (data.standings?.rows ?? []).filter((r) => !r.group).length : 0
@@ -236,7 +236,7 @@
 
 <PageContainer>
   <div class="flex justify-center py-6 sm:py-8">
-    <div class="w-full max-w-6xl space-y-5">
+    <div class="w-full max-w-6xl min-w-0 space-y-5">
       <header class="admin-import-head">
         <div class="min-w-0">
           <h1 class="admin-import-title">Standings</h1>
@@ -298,11 +298,11 @@
               {data.standings.outOfGroupCount} out-of-group game{data.standings.outOfGroupCount ===
               1
                 ? ''
-                : 's'} left out; add their points with a correction.
+                : 's'} counted for points and out-of-group W–L only.
             {/if}
             {data.standings.awardPoints
               ? 'Points are awarded (external tournament).'
-              : 'No points (Rivals season).'}
+              : 'Rivals points: 1 per win, 1.5 per out-of-group win over a top 4 team.'}
             {#if data.standings.disbandedTeams.length > 0}
               Not ranked (disbanded): {data.standings.disbandedTeams.map((t) => t.name).join(', ')}.
             {/if}
@@ -435,13 +435,13 @@
             <div class="admin-note">This season has no approved teams.</div>
           {:else}
             <div class="table-scroll" bind:clientWidth={tableViewWidth}>
-              <table class="min-w-full text-left text-sm">
+              <table class="standings-table min-w-full text-left text-sm">
                 <thead>
                   <tr class="text-xs uppercase" style="color: rgba(255,255,255,0.75);">
                     <th class="px-3 py-2">Rank</th>
                     <th class="px-3 py-2">Team</th>
                     {#if groups.length}<th class="px-3 py-2">Group</th>{/if}
-                    {#if data.standings.awardPoints}<th class="px-3 py-2">Points</th>{/if}
+                    <th class="px-3 py-2">Points</th>
                     <th class="px-3 py-2">Series</th>
                     <th class="px-3 py-2">Maps</th>
                     <th class="px-3 py-2">Round Diff</th>
@@ -463,7 +463,7 @@
                             title="Pinned rank">pinned</span
                           >{/if}
                       </td>
-                      <td class="px-3 py-2 font-semibold" style="color: var(--text);">
+                      <td class="wrap px-3 py-2 font-semibold" style="color: var(--text);">
                         {row.team_name}
                         {#if row.team_tag}<span class="tag">{row.team_tag}</span>{/if}
                       </td>
@@ -483,16 +483,19 @@
                           </select>
                         </td>
                       {/if}
-                      {#if data.standings.awardPoints}
-                        <td class="px-3 py-2">
-                          {row.points}
-                          {#if row.points !== row.auto.points}<span class="auto"
-                              >auto {row.auto.points}</span
-                            >{/if}
-                        </td>
-                      {/if}
+                      <td class="px-3 py-2">
+                        {row.points}
+                        {#if row.points !== row.auto.points}<span class="auto"
+                            >auto {row.auto.points}</span
+                          >{/if}
+                      </td>
                       <td class="px-3 py-2">
                         {row.wins}-{row.losses}
+                        {#if row.oog_wins + row.oog_losses > 0}<span
+                            class="auto"
+                            title="Out-of-group: points and their own W–L only"
+                            >OOG {row.oog_wins}-{row.oog_losses}</span
+                          >{/if}
                         {#if row.wins !== row.auto.wins || row.losses !== row.auto.losses}<span
                             class="auto">auto {row.auto.wins}-{row.auto.losses}</span
                           >{/if}
@@ -509,7 +512,7 @@
                             >auto {signed(row.auto.round_diff)}</span
                           >{/if}
                       </td>
-                      <td class="px-3 py-2 text-xs" style="color: rgba(255,255,255,0.72);">
+                      <td class="wrap px-3 py-2 text-xs" style="color: rgba(255,255,255,0.72);">
                         {#if row.adjustment}
                           {row.adjustment.note ?? 'Adjusted'}
                         {:else}
@@ -546,9 +549,11 @@
                           >
                             <div class="admin-hint mb-2">
                               Amounts are added to the calculated numbers (use negatives to take
-                              away), except Points, which is the final total.{#if data.standings.awardPoints}
-                                Each series win adjusted here is worth 3 points unless you change
-                                Points yourself.{/if}
+                              away), except Points, which is the final total. Each series win
+                              adjusted here is worth
+                              {data.standings.awardPoints ? 3 : 1} point{data.standings.awardPoints
+                                ? 's'
+                                : ''} unless you change Points yourself.
                             </div>
                             <div class="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
                               {#each ADJUST_FIELDS as field (field.id)}

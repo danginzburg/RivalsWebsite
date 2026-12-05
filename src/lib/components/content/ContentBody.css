@@ -28,6 +28,42 @@
   color: var(--title);
 }
 
+.cb-heading[id] {
+  scroll-margin-top: 5rem;
+}
+
+.cb-anchor {
+  display: inline-flex;
+  margin-left: 0.375rem;
+  padding: 0.125rem;
+  vertical-align: middle;
+  border-radius: 0.25rem;
+  color: rgba(255, 255, 255, 0.4);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.cb-heading:hover .cb-anchor,
+.cb-anchor:focus-visible,
+.cb-anchor-copied {
+  opacity: 1;
+}
+
+.cb-anchor:hover {
+  color: var(--accent-text);
+}
+
+.cb-anchor-copied {
+  color: var(--accent-text);
+}
+
+/* No hover on touch screens: keep the button faintly visible. */
+@media (hover: none) {
+  .cb-anchor {
+    opacity: 0.6;
+  }
+}
+
 .cb-heading:first-child {
   margin-top: 0;
 }
@@ -80,6 +116,54 @@
   border-radius: 0 0.5rem 0.5rem 0;
   background: rgba(120, 67, 145, 0.14);
   color: rgba(255, 255, 255, 0.85);
+}
+
+/* Wide tables scroll sideways instead of stretching the page on mobile. */
+.cb-table-wrap {
+  margin-bottom: 0.875rem;
+  overflow-x: auto;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 0.5rem;
+}
+
+.cb-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--cb-size);
+  line-height: 1.5;
+  color: var(--cb-color);
+}
+
+.cb-table th,
+.cb-table td {
+  padding: 0.5rem 0.875rem;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.cb-table td + td {
+  border-left: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.cb-table thead th {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent-text);
+  background: rgba(255, 255, 255, 0.04);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.cb-table tbody tr + tr {
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.cb-table-group th {
+  font-weight: 700;
+  color: var(--title);
+  background: rgba(120, 67, 145, 0.22);
+  border-left: 3px solid var(--hover);
 }
 
 .content-body :global(strong) {

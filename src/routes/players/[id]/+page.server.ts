@@ -700,9 +700,9 @@ export const load = async ({
 
   const riotAccounts = await listProfileRiotAccounts(profileId)
 
-  // All-time peak: the highest rank on any of the player's stat rows or any
-  // tournament rank recorded for one of their Riot accounts.
-  const bestRank = await loadPeakRank(normalizedStats, riotAccounts)
+  // The peak rank the site pulled for their signup, else the best stat-row or
+  // tournament rank.
+  const bestRank = await loadPeakRank(profileId, normalizedStats, riotAccounts)
 
   // Link preview: who they play for and their headline numbers.
   const metaName =

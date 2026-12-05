@@ -127,6 +127,15 @@ nav {
   overflow-x: clip;
 }
 
+/* A child of this column flex is shrink-to-fit, and a wide table's min-content
+   width (even inside a .table-scroll box) used to stretch it past the screen,
+   where the clip above then cut both edges off with no way to scroll to them.
+   Capping children at the container's width lets .table-scroll do its job.
+   Zero specificity, so a child's own max-w-* class still wins. */
+:where(.page-container) > * {
+  max-width: 100%;
+}
+
 /* Standard inner content wrapper — use inside .page-container for page bodies.
    Wider than the old max-w-6xl so tables and lists breathe. */
 .page-content {

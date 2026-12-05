@@ -244,7 +244,7 @@
 <StatsImport {data} />
 
 <div class="flex justify-center px-4 pb-10">
-  <div class="w-full max-w-6xl">
+  <div class="w-full max-w-6xl min-w-0">
     <section class="admin-card admin-card-pad mt-6">
       <div class="admin-section-title">Generate From Imported Matches</div>
       <div class="admin-hint mt-1">

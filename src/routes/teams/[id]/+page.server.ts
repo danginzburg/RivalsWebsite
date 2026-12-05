@@ -8,6 +8,7 @@ import { getTeamLogoUrl } from '$lib/server/teams/logo'
 import { getSeasonSeeds } from '$lib/server/seasons/seeds'
 import { isShortStint } from '$lib/server/matches/subs'
 import { riotNamesByProfile } from '$lib/server/players/directory'
+import { getValorantMapLookup, mapThumbFor } from '$lib/server/valorant/maps'
 import { teamVetoStats, type VetoStatsMap, type VetoStatsMatch } from '$lib/matches/vetoStats'
 import {
   aggregateRoster,
@@ -231,6 +232,17 @@ export const load = async ({ params, locals }: { params: { id: string }; locals:
       .map((m) => ({ ...m, team_a_id: completedTeamA.get(m.match_id) ?? '' }))
   )
 
+  // List-view art behind each Maps row, keyed by lowercased map name. The
+  // lookup is cached server-wide; a failed fetch leaves the rows plain.
+  const mapArt: Record<string, string> = {}
+  if (vetoStats.maps.length > 0) {
+    const mapLookup = await getValorantMapLookup()
+    for (const m of vetoStats.maps) {
+      const url = mapThumbFor(mapLookup, m.map)
+      if (url) mapArt[m.map.toLowerCase()] = url
+    }
+  }
+
   const profileById = new Map<string, ProfileRow>()
   for (const p of profileRows ?? []) profileById.set(p.id, p)
 
@@ -423,6 +435,7 @@ export const load = async ({ params, locals }: { params: { id: string }; locals:
       : null,
     rankHistory,
     vetoStats,
+    mapArt,
     viewer: { isAdmin },
   }
 }

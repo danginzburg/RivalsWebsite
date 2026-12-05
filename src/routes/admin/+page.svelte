@@ -4,7 +4,7 @@
   import { ModerationAdmin } from '$lib/admin/moderation.svelte'
   import { AccoladesAdmin } from '$lib/admin/accolades.svelte'
   import PageContainer from '$lib/components/PageContainer.svelte'
-  import { teamName, toDatetimeLocal } from '$lib/admin/match-ui'
+  import { fromDatetimeLocal, teamName, toDatetimeLocal } from '$lib/admin/match-ui'
   import {
     AdminRequestError,
     adminDashboardFetchAdapter,
@@ -740,6 +740,7 @@
         endsOn: season.ends_on ?? '',
         isActive: Boolean(season.is_active),
         signupsOpen: Boolean(season.signups_open),
+        calculatorOpensAt: toDatetimeLocal(season.calculator_opens_at),
         summary: season.summary ?? '',
         winnerTeamId: season.winner_team_id ?? '',
         runnerUpTeamId: season.runner_up_team_id ?? '',
@@ -1211,6 +1212,8 @@
           endsOn: state.endsOn || null,
           isActive: Boolean(state.isActive),
           signupsOpen: Boolean(state.signupsOpen),
+          // Converted here so the admin's own timezone is applied, not the server's.
+          calculatorOpensAt: fromDatetimeLocal(state.calculatorOpensAt),
           summary: state.summary || null,
           winnerTeamId: state.winnerTeamId || null,
           runnerUpTeamId: state.runnerUpTeamId || null,

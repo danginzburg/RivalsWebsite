@@ -252,6 +252,24 @@ describe('runBulkImport', () => {
     expect(saved[0].patch.current_rank).toBe('Gold 1')
   })
 
+  it('keeps a manually adjusted row on overwrite with skipManual, filling only blanks', async () => {
+    const { deps: d, saved } = deps()
+    await runBulkImport(
+      [
+        row({ id: 'manual', current_rank: 'Silver 2', manual: true }),
+        row({ id: 'auto', current_rank: 'Silver 2' }),
+      ],
+      d,
+      { overwrite: true, skipManual: true }
+    )
+
+    const manual = saved.find((s) => s.id === 'manual')!
+    const auto = saved.find((s) => s.id === 'auto')!
+    expect(manual.patch.current_rank).toBe('Silver 2')
+    expect(manual.patch.peak_rank).toBe('Platinum 3')
+    expect(auto.patch.current_rank).toBe('Gold 1')
+  })
+
   it('looks up by the linked PUUID, even without a tagline', async () => {
     const { deps: d, saved } = deps()
     await runBulkImport([row({ riot_tag: null, puuid: 'puuid-1' })], d)

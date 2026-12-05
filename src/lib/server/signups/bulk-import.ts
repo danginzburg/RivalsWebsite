@@ -28,6 +28,8 @@ import { meetsGamesMinimum, type AccountGames, type GamesAccount } from '$lib/si
  *    played since; one who has reached it never drops back.
  * 7. A row with alts and no alt check is looked up even when its ranks are
  *    filled, so the check is never skipped; the filled ranks are still kept.
+ * 8. With `skipManual`, an overwrite leaves the ranks of manually adjusted
+ *    players alone: they are only filled where blank, as without overwrite.
  */
 
 /** Safety cap on the rows one run walks; well above a season's signups. */
@@ -57,6 +59,8 @@ export type BulkSignupRow = {
   /** The player's other accounts, compared with the main. */
   alts: RankTarget[]
   alt_check: SignupAltCheck | null
+  /** Has a manual adjustment or a manual value override. */
+  manual?: boolean
 }
 
 export type SignupPatch = {
@@ -90,6 +94,8 @@ export type BulkImportDeps = {
 export type BulkImportOptions = {
   /** Replace values that are already set instead of only filling blanks. */
   overwrite?: boolean
+  /** With `overwrite`, still only fill blanks for manually adjusted rows. */
+  skipManual?: boolean
   timeBudgetMs?: number
   /** Called as each row starts and finishes, so the admin page can show progress live. */
   onProgress?: (event: BulkImportProgressEvent) => void
@@ -152,7 +158,7 @@ export async function runBulkImport(
   deps: BulkImportDeps,
   options: BulkImportOptions = {}
 ): Promise<BulkImportReport> {
-  const { overwrite = false, onProgress } = options
+  const { overwrite: overwriteAll = false, skipManual = false, onProgress } = options
   const budgetMs = options.timeBudgetMs ?? DEFAULT_TIME_BUDGET_MS
   const startedAt = deps.now()
 
@@ -226,6 +232,7 @@ export async function runBulkImport(
     }
 
     gamesNote = null
+    const overwrite = overwriteAll && !(skipManual && row.manual)
     onProgress?.({ type: 'start', index, name: nameFor(row) })
     const riotId = riotIdFor(row)
     if (!riotId && !row.puuid) {
@@ -261,7 +268,7 @@ export async function runBulkImport(
 
     const altsUnchecked = row.alts.length > 0 && !row.alt_check
     if (!overwrite && row.current_rank != null && row.peak_rank != null && !altsUnchecked) {
-      await refreshScore(row, 'Already filled.')
+      await refreshScore(row, overwriteAll ? 'Manually adjusted — ranks kept.' : 'Already filled.')
       continue
     }
 

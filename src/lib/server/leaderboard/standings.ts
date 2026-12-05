@@ -3,7 +3,7 @@ import { safeNumber } from '$lib/server/parse'
 import { getTeamLogoUrl } from '$lib/server/teams/logo'
 import { publicDataCache } from '$lib/server/cache'
 import { getSeasonSeeds, type SeedMap } from '$lib/server/seasons/seeds'
-import { pickStandingsBatch } from '$lib/server/leaderboard/batch'
+import { COMPUTED_SOURCE, pickStandingsBatch } from '$lib/server/leaderboard/batch'
 import { loadSeasonBracket, type SeasonBracket } from '$lib/server/seasons/bracket'
 import {
   EMPTY_STANDINGS_CONFIG,
@@ -24,6 +24,7 @@ type EntryRow = {
   round_wins: number | null
   round_losses: number | null
   round_diff: number | null
+  metadata: Record<string, unknown> | null
 }
 
 export type StandingsRow = {
@@ -40,7 +41,9 @@ export type StandingsRow = {
   stats: {
     /** Null before the season's first import, when nothing is ranked yet. */
     rank: number | null
+    /** Half points included; teams rank on the whole part. */
     points: number
+    /** In-group series only, as are the maps and rounds below. */
     series_played: number
     series_wins: number
     series_losses: number
@@ -51,6 +54,10 @@ export type StandingsRow = {
     round_wins: number | null
     round_losses: number | null
     round_diff: number
+    /** Out-of-group series; null when the standings did not record them (CSV imports). */
+    oog_wins: number | null
+    oog_losses: number | null
+    oog_points: number | null
   } | null
 }
 
@@ -67,6 +74,21 @@ const ZEROED_STATS: NonNullable<StandingsRow['stats']> = {
   round_wins: 0,
   round_losses: 0,
   round_diff: 0,
+  oog_wins: 0,
+  oog_losses: 0,
+  oog_points: 0,
+}
+
+/** The calculated standings keep half points and the out-of-group record in metadata. */
+function computedExtras(entry: EntryRow) {
+  const meta = entry.metadata ?? {}
+  const has = (key: string) => typeof meta[key] === 'number'
+  return {
+    points: has('points_exact') ? (meta.points_exact as number) : safeNumber(entry.points),
+    oog_wins: has('oog_wins') ? (meta.oog_wins as number) : null,
+    oog_losses: has('oog_losses') ? (meta.oog_losses as number) : null,
+    oog_points: has('oog_points') ? (meta.oog_points as number) : null,
+  }
 }
 
 /**
@@ -277,7 +299,7 @@ export async function loadStandings(seasonCode?: string) {
       ? await supabaseAdmin
           .from('leaderboard_entries')
           .select(
-            'team_id, rank, points, matches_played, wins, losses, map_wins, map_losses, round_wins, round_losses, round_diff'
+            'team_id, rank, points, matches_played, wins, losses, map_wins, map_losses, round_wins, round_losses, round_diff, metadata'
           )
           .eq('import_batch_id', batch.id)
           .in('team_id', teamIds)
@@ -303,7 +325,6 @@ export async function loadStandings(seasonCode?: string) {
       stats: entry
         ? {
             rank: safeNumber(entry.rank),
-            points: safeNumber(entry.points),
             series_played: safeNumber(entry.matches_played),
             series_wins: safeNumber(entry.wins),
             series_losses: safeNumber(entry.losses),
@@ -312,6 +333,7 @@ export async function loadStandings(seasonCode?: string) {
             map_losses: safeNumber(entry.map_losses),
             ...roundRecord(entry),
             round_diff: safeNumber(entry.round_diff),
+            ...computedExtras(entry),
           }
         : /*
            * Before the season's first import there is nothing to be outside of,
@@ -349,6 +371,8 @@ export async function loadStandings(seasonCode?: string) {
     }
   }
 
+  const isComputed = (batch?.metadata as Record<string, unknown> | null)?.source === COMPUTED_SOURCE
+
   // Only groups that have teams get a table; ungrouped teams get one last.
   const groups = seasonGroups.filter((g) => rows.some((r) => r.group === g))
 
@@ -361,8 +385,11 @@ export async function loadStandings(seasonCode?: string) {
     season: {
       id: activeSeasonId,
       name: (activeSeason?.name as string | undefined) ?? null,
-      // Points are an external-tournament rule; Rivals seasons rank on record.
-      showPoints: activeSeason?.kind === 'external',
+      // Calculated standings always carry points; a CSV import for a Rivals
+      // season has none to show.
+      showPoints: activeSeason?.kind === 'external' || isComputed,
+      // The calculated table records out-of-group games separately.
+      showOutOfGroup: isComputed,
     },
     batch: batch
       ? {

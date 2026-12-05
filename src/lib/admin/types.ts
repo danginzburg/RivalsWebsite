@@ -219,6 +219,8 @@ export type AdminSeason = {
   is_active: boolean | null
   /** Whether /signup registers players for this season. */
   signups_open?: boolean | null
+  /** When /team-balance opens to players; null keeps it closed. */
+  calculator_opens_at?: string | null
   metadata?: Record<string, unknown> | null
   logo_path?: string | null
   logo_url?: string | null
@@ -339,6 +341,8 @@ export type SeasonEditState = {
   endsOn: string
   isActive: boolean
   signupsOpen: boolean
+  /** datetime-local value (viewer's local time); empty keeps the calculator closed. */
+  calculatorOpensAt: string
   summary: string
   winnerTeamId: string
   runnerUpTeamId: string

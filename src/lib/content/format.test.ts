@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseContent, parseInline } from './format'
+import { claimHeadingIds, claimPageHeadingIds, parseContent, parseInline, slugify } from './format'
 import { normalizeRulebook, normalizeFaq, validateSiteContent } from './documents'
 
 describe('parseContent', () => {
@@ -19,8 +19,107 @@ describe('parseContent', () => {
     })
   })
 
+  it('parses a table with a header, group rows and ragged rows', () => {
+    const blocks = parseContent(
+      [
+        'Schedule:',
+        '| Week | Dates |',
+        '|---|:---:|',
+        '| == Regular Season (8 Weeks) |',
+        '| Week 1 | Jan. 3 - 9 |',
+        '| Week 2 |',
+        '| **Break** | Mar. 14 - 19 | extra |',
+        'After',
+      ].join('\n')
+    )
+    expect(blocks.map((b) => b.type)).toEqual(['p', 'table', 'p'])
+    const table = blocks[1]
+    if (table.type !== 'table') throw new Error('expected a table')
+    expect(table.columns).toBe(3)
+    expect(table.head).toEqual([
+      [{ type: 'text', text: 'Week' }],
+      [{ type: 'text', text: 'Dates' }],
+      [],
+    ])
+    expect(table.rows[0]).toEqual({
+      type: 'group',
+      inline: [{ type: 'text', text: 'Regular Season (8 Weeks)' }],
+    })
+    expect(table.rows[2]).toEqual({
+      type: 'cells',
+      cells: [[{ type: 'text', text: 'Week 2' }], [], []],
+    })
+    expect(table.rows[3]).toMatchObject({ type: 'cells' })
+    if (table.rows[3].type !== 'cells') throw new Error('expected cells')
+    expect(table.rows[3].cells[0]).toEqual([{ type: 'bold', text: 'Break' }])
+    expect(table.rows[3].cells).toHaveLength(3)
+  })
+
+  it('treats a table without a separator as headerless and keeps escaped pipes', () => {
+    const [table] = parseContent('| a \\| b | c |\n|---|---|')
+    if (table.type !== 'table') throw new Error('expected a table')
+    // The separator only counts directly under the first row, which it is here.
+    expect(table.head).toEqual([[{ type: 'text', text: 'a | b' }], [{ type: 'text', text: 'c' }]])
+    const [plain] = parseContent('| x | y |\n| z | w |')
+    if (plain.type !== 'table') throw new Error('expected a table')
+    expect(plain.head).toBeNull()
+    expect(plain.rows).toHaveLength(2)
+  })
+
+  it('splits tables apart at a blank line', () => {
+    expect(parseContent('| a |\n\n| b |').map((b) => b.type)).toEqual(['table', 'table'])
+  })
+
   it('handles Windows line endings', () => {
     expect(parseContent('a\r\n\r\nb').map((b) => b.type)).toEqual(['p', 'p'])
+  })
+})
+
+describe('claimHeadingIds', () => {
+  it('slugs heading text, ignoring formatting and links', () => {
+    const ids = claimHeadingIds(
+      'Intro\n### 4.2 Map Veto!\ntext\n### **Late** [arrival](/x)\n### !!!',
+      new Set()
+    )
+    expect(ids).toEqual(['4-2-map-veto', 'late-arrival', 'heading'])
+  })
+
+  it('never reuses an id already taken on the page or in the body', () => {
+    const used = new Set(['forfeits'])
+    expect(claimHeadingIds('### Forfeits\n### Forfeits', used)).toEqual([
+      'forfeits-2',
+      'forfeits-3',
+    ])
+    expect(claimHeadingIds('### Forfeits', used)).toEqual(['forfeits-4'])
+    expect(claimHeadingIds('No headings here', used)).toEqual([])
+  })
+
+  it('shares one id pool across a page', () => {
+    const ids = claimPageHeadingIds(
+      [
+        ['intro', '### Overtime'],
+        ['a', '### Overtime\n### Pauses'],
+      ],
+      ['overtime']
+    )
+    expect(ids.get('intro')).toEqual(['overtime-2'])
+    expect(ids.get('a')).toEqual(['overtime-3', 'pauses'])
+  })
+
+  it('keeps hash links as in-page links', () => {
+    expect(parseInline('[see](#map-veto)')[0]).toEqual({
+      type: 'link',
+      text: 'see',
+      href: '#map-veto',
+      external: false,
+    })
+  })
+})
+
+describe('slugify', () => {
+  it('strips accents and does not end on a dash when truncated', () => {
+    expect(slugify('Équipe Rôle')).toBe('equipe-role')
+    expect(slugify('abc def', 4)).toBe('abc')
   })
 })
 
