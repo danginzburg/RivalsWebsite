@@ -1,11 +1,13 @@
 import { error } from '@sveltejs/kit'
 import { supabaseAdmin } from '$lib/supabase/admin'
 import { loadPublishedContent } from '$lib/server/content/site-content'
-import { loadSignupSeason } from '$lib/server/signups/season'
+import { isCalculatorOpen, loadSignupSeason } from '$lib/server/signups/season'
 
 export type NavVisibility = {
   activeSeasonKind: 'rivals' | 'external'
   signupsOpen: boolean
+  /** The signup season's calculator_opens_at has passed. */
+  calculatorOpen: boolean
   hasActivePickem: boolean
   rulebookPublished: boolean
   faqPublished: boolean
@@ -31,6 +33,9 @@ export async function loadNavVisibility(): Promise<NavVisibility> {
   // Signup tab stays visible even during an external event.
   const [signupSeason, published] = await Promise.all([loadSignupSeason(), loadPublishedContent()])
   const signupsOpen = Boolean(signupSeason)
+  // The calculator builds rosters for the signup season, so it follows that
+  // season's open time rather than which season is active.
+  const calculatorOpen = isCalculatorOpen(signupSeason)
 
   // A season can run a bracket and weekly matchups; either one being live shows the tab.
   const pickemEvents = (
@@ -45,6 +50,7 @@ export async function loadNavVisibility(): Promise<NavVisibility> {
   return {
     activeSeasonKind,
     signupsOpen,
+    calculatorOpen,
     hasActivePickem,
     rulebookPublished: published.rulebook,
     faqPublished: published.faq,
@@ -58,7 +64,7 @@ export function isNavPageVisible(page: GatedNavPage, vis: NavVisibility): boolea
     case 'hall-of-fame':
       return true
     case 'team-balance':
-      return !external
+      return vis.calculatorOpen
     case 'rulebook':
       return !external && vis.rulebookPublished
     case 'faq':

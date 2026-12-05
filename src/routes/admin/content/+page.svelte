@@ -258,7 +258,7 @@
 
 <PageContainer>
   <div class="flex justify-center py-6 sm:py-8">
-    <div class="w-full max-w-4xl space-y-5">
+    <div class="w-full max-w-4xl min-w-0 space-y-5">
       <header class="admin-import-head">
         <div class="min-w-0">
           <h1 class="admin-import-title">Rulebook & FAQ</h1>

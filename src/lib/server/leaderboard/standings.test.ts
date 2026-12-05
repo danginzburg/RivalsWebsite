@@ -22,6 +22,9 @@ function row(id: string, rank: number | null, group: string | null = null, wins 
       round_wins: 0,
       round_losses: 0,
       round_diff: 0,
+      oog_wins: 0,
+      oog_losses: 0,
+      oog_points: 0,
     },
   }
 }

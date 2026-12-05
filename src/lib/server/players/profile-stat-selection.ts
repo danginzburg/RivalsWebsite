@@ -227,14 +227,28 @@ export async function selectProfileStats(
 }
 
 /**
- * All-time peak: the highest rank on any of the player's stat rows (ranks
- * assigned in stat imports) or any tournament rank recorded for one of their
- * Riot accounts (the peak they held during each tournament's dates).
+ * The peak rank a profile shows: the one the site pulled for the player's most
+ * recent signup (their peak since the rank window opened, from Riot), so the
+ * profile matches what signups and team balance use. Players with no signup
+ * rank fall back to the highest rank on any of their stat rows (ranks assigned
+ * in stat imports) or any tournament rank recorded for one of their Riot
+ * accounts (the peak they held during each tournament's dates).
  */
 export async function loadPeakRank(
+  profileId: string,
   statRows: Array<Record<string, unknown>>,
   riotAccounts: Array<{ status?: string | null; riot_puuid?: string | null }>
 ): Promise<string | null> {
+  const { data: signup } = await supabaseAdmin
+    .from('player_signups')
+    .select('peak_rank, updated_at')
+    .eq('profile_id', profileId)
+    .not('peak_rank', 'is', null)
+    .order('updated_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (signup?.peak_rank) return signup.peak_rank as string
+
   const accountPuuids = riotAccounts
     .filter((a) => a.status !== 'rejected' && a.riot_puuid)
     .map((a) => a.riot_puuid as string)

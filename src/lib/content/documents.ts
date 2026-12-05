@@ -9,6 +9,7 @@
  */
 
 import { FAQ_CONTENT } from './faq'
+import { slugify as slugifyText } from './format'
 import { RULEBOOK_SECTIONS, RULEBOOK_UPDATED } from './rulebook'
 
 /** One numbered rule at any level: 6, 6.2 or 6.2.1. */
@@ -96,14 +97,9 @@ export function newContentKey(): string {
     : Math.random().toString(36).slice(2) + Date.now().toString(36)
 }
 
+/** Anchor slugs are shared with heading ids in content bodies. */
 export function slugify(value: string): string {
-  return value
-    .toLowerCase()
-    .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, LIMITS.anchor)
+  return slugifyText(value, LIMITS.anchor)
 }
 
 function text(value: unknown, max: number): string {

@@ -24,6 +24,7 @@
   const vetoStats = $derived(data.vetoStats)
   const vetoMaps = $derived(vetoStats?.maps ?? [])
   const hasVetoes = $derived((vetoStats?.vetoes ?? 0) > 0)
+  const mapArt = $derived((data.mapArt ?? {}) as Record<string, string>)
 
   /** Results start folded to the newest few so the card stays short. */
   const RESULTS_SHOWN = 5
@@ -370,6 +371,102 @@
               </div>
             </section>
           {/if}
+        </div>
+
+        <div class="col">
+          <!-- Matches: fixtures first, then results -->
+          <section aria-labelledby="matches-title">
+            <div class="sheet-head">
+              <h2 class="sheet-title" id="matches-title">Matches</h2>
+              {#if matchesNote}<span class="sheet-note">{matchesNote}</span>{/if}
+            </div>
+
+            <div class="sheet-body">
+              <h3 class="group">Upcoming</h3>
+              {#if upcomingMatches.length === 0}
+                <p class="empty">No matches scheduled.</p>
+              {:else}
+                <div class="match-rows">
+                  {#each upcomingMatches as match (match.id)}
+                    {@const opp = opponentFor(match, team.id)}
+                    <a href={resolve(`/matches/${match.id}`)} class="match-row">
+                      <span class="row-badge row-badge-vs">vs</span>
+                      <span class="row-seed">
+                        <TeamSeed seed={opp?.id ? (seeds[opp.id] ?? null) : null} />
+                      </span>
+                      {#if opp?.logo_url}
+                        <img src={opp.logo_url} alt="" class="row-logo" />
+                      {:else}
+                        <span class="row-logo row-logo-empty"></span>
+                      {/if}
+                      <span class="row-main">
+                        <span class="row-name">
+                          {opp?.name ?? 'TBD'}
+                          {#if opp?.tag}<span class="row-tag">[{opp.tag}]</span>{/if}
+                        </span>
+                        <span class="row-sub">{formatLocal(match.scheduled_at)}</span>
+                      </span>
+                      <span class="row-when">{formatLocal(match.scheduled_at)}</span>
+                    </a>
+                  {/each}
+                </div>
+              {/if}
+
+              <h3 class="group">Results</h3>
+              {#if matchHistory.length === 0}
+                <p class="empty">No completed matches yet.</p>
+              {:else}
+                <div class="match-rows">
+                  {#each shownResults as match (match.id)}
+                    {@const opp = opponentFor(match, team.id)}
+                    {@const score = scoreFor(match, team.id)}
+                    {@const won = score.us > score.them}
+                    <a href={resolve(`/matches/${match.id}`)} class="match-row">
+                      <span
+                        class="row-badge"
+                        class:row-win={won}
+                        class:row-loss={!won}
+                        aria-label={won ? 'Win' : 'Loss'}
+                      >
+                        {won ? 'W' : 'L'}
+                      </span>
+                      <span class="row-seed">
+                        <TeamSeed seed={opp?.id ? (seeds[opp.id] ?? null) : null} />
+                      </span>
+                      {#if opp?.logo_url}
+                        <img src={opp.logo_url} alt="" class="row-logo" />
+                      {:else}
+                        <span class="row-logo row-logo-empty"></span>
+                      {/if}
+                      <span class="row-main">
+                        <span class="row-name">
+                          {opp?.name ?? 'Unknown'}
+                          {#if opp?.tag}<span class="row-tag">[{opp.tag}]</span>{/if}
+                        </span>
+                        <span class="row-sub">{formatLocal(match.scheduled_at)}</span>
+                      </span>
+                      <span class="row-score">
+                        <b class="score-us">{score.us}</b>
+                        <span class="score-sep">–</span>
+                        <b>{score.them}</b>
+                      </span>
+                      <span class="row-when">{formatLocal(match.scheduled_at)}</span>
+                    </a>
+                  {/each}
+                </div>
+                {#if matchHistory.length > RESULTS_SHOWN}
+                  <button
+                    type="button"
+                    class="results-toggle"
+                    aria-expanded={showAllResults}
+                    onclick={() => (showAllResults = !showAllResults)}
+                  >
+                    {showAllResults ? 'Show fewer' : `Show all ${matchHistory.length} results`}
+                  </button>
+                {/if}
+              {/if}
+            </div>
+          </section>
           <!-- Map veto: site vetoes plus every played map -->
           {#if vetoMaps.length > 0}
             <section class="col-section" aria-labelledby="veto-title">
@@ -387,13 +484,18 @@
                   {#if hasVetoes}
                     <span class="num" title="Picked by this team">Pick</span>
                     <span class="num" title="Banned by this team">Ban</span>
-                    <span class="num" title="Banned by opponents">Opp ban</span>
                   {/if}
                   <span class="num" title="Maps won and lost">W–L</span>
                 </div>
                 <ul class="roster">
                   {#each vetoMaps as m (m.map)}
-                    <li class="veto-row" class:veto-wide={hasVetoes}>
+                    {@const art = mapArt[m.map.toLowerCase()]}
+                    <li
+                      class="veto-row"
+                      class:veto-wide={hasVetoes}
+                      class:veto-art={art}
+                      style:--art={art ? `url("${art}")` : null}
+                    >
                       <span class="veto-map">{m.map}</span>
                       {#if hasVetoes}
                         <span class="num" class:veto-pick={m.picks > 0} title="Picked by this team"
@@ -401,9 +503,6 @@
                         >
                         <span class="num" class:veto-ban={m.bans > 0} title="Banned by this team"
                           >{count(m.bans)}</span
-                        >
-                        <span class="num veto-dim" title="Banned by opponents"
-                          >{count(m.oppBans)}</span
                         >
                       {/if}
                       <span
@@ -437,100 +536,6 @@
             </section>
           {/if}
         </div>
-
-        <!-- Matches: fixtures first, then results -->
-        <section class="col" aria-labelledby="matches-title">
-          <div class="sheet-head">
-            <h2 class="sheet-title" id="matches-title">Matches</h2>
-            {#if matchesNote}<span class="sheet-note">{matchesNote}</span>{/if}
-          </div>
-
-          <div class="sheet-body">
-            <h3 class="group">Upcoming</h3>
-            {#if upcomingMatches.length === 0}
-              <p class="empty">No matches scheduled.</p>
-            {:else}
-              <div class="match-rows">
-                {#each upcomingMatches as match (match.id)}
-                  {@const opp = opponentFor(match, team.id)}
-                  <a href={resolve(`/matches/${match.id}`)} class="match-row">
-                    <span class="row-badge row-badge-vs">vs</span>
-                    <span class="row-seed">
-                      <TeamSeed seed={opp?.id ? (seeds[opp.id] ?? null) : null} />
-                    </span>
-                    {#if opp?.logo_url}
-                      <img src={opp.logo_url} alt="" class="row-logo" />
-                    {:else}
-                      <span class="row-logo row-logo-empty"></span>
-                    {/if}
-                    <span class="row-main">
-                      <span class="row-name">
-                        {opp?.name ?? 'TBD'}
-                        {#if opp?.tag}<span class="row-tag">[{opp.tag}]</span>{/if}
-                      </span>
-                      <span class="row-sub">{formatLocal(match.scheduled_at)}</span>
-                    </span>
-                    <span class="row-when">{formatLocal(match.scheduled_at)}</span>
-                  </a>
-                {/each}
-              </div>
-            {/if}
-
-            <h3 class="group">Results</h3>
-            {#if matchHistory.length === 0}
-              <p class="empty">No completed matches yet.</p>
-            {:else}
-              <div class="match-rows">
-                {#each shownResults as match (match.id)}
-                  {@const opp = opponentFor(match, team.id)}
-                  {@const score = scoreFor(match, team.id)}
-                  {@const won = score.us > score.them}
-                  <a href={resolve(`/matches/${match.id}`)} class="match-row">
-                    <span
-                      class="row-badge"
-                      class:row-win={won}
-                      class:row-loss={!won}
-                      aria-label={won ? 'Win' : 'Loss'}
-                    >
-                      {won ? 'W' : 'L'}
-                    </span>
-                    <span class="row-seed">
-                      <TeamSeed seed={opp?.id ? (seeds[opp.id] ?? null) : null} />
-                    </span>
-                    {#if opp?.logo_url}
-                      <img src={opp.logo_url} alt="" class="row-logo" />
-                    {:else}
-                      <span class="row-logo row-logo-empty"></span>
-                    {/if}
-                    <span class="row-main">
-                      <span class="row-name">
-                        {opp?.name ?? 'Unknown'}
-                        {#if opp?.tag}<span class="row-tag">[{opp.tag}]</span>{/if}
-                      </span>
-                      <span class="row-sub">{formatLocal(match.scheduled_at)}</span>
-                    </span>
-                    <span class="row-score">
-                      <b class="score-us">{score.us}</b>
-                      <span class="score-sep">–</span>
-                      <b>{score.them}</b>
-                    </span>
-                    <span class="row-when">{formatLocal(match.scheduled_at)}</span>
-                  </a>
-                {/each}
-              </div>
-              {#if matchHistory.length > RESULTS_SHOWN}
-                <button
-                  type="button"
-                  class="results-toggle"
-                  aria-expanded={showAllResults}
-                  onclick={() => (showAllResults = !showAllResults)}
-                >
-                  {showAllResults ? 'Show fewer' : `Show all ${matchHistory.length} results`}
-                </button>
-              {/if}
-            {/if}
-          </div>
-        </section>
       </div>
     </article>
   </div>

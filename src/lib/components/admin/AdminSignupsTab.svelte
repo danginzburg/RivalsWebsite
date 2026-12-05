@@ -36,7 +36,7 @@
       current: string | null
       waitSeconds: number | null
     } | null
-    onBulkImport: (overwrite: boolean) => void
+    onBulkImport: (overwrite: boolean, skipManual: boolean) => void
     onStopBulkImport: () => void
     onDismissBulkReport: () => void
     onSave: (signupId: string) => void
@@ -73,6 +73,7 @@
 
   let expandedId = $state<string | null>(null)
   let bulkOverwrite = $state(false)
+  let bulkSkipManual = $state(true)
 
   /** Alts reviewed since the list loaded; a rejected one drops out of the signup. */
   let reviewedAlts = $state<Partial<Record<string, 'approved' | 'rejected'>>>({})
@@ -266,7 +267,7 @@
         class="admin-btn admin-btn-sm admin-btn-info"
         disabled={bulkImportRunning}
         title="Fetch current rank, peak since V26 Act 1 and V26 games for every signup in this filter"
-        onclick={() => onBulkImport(bulkOverwrite)}
+        onclick={() => onBulkImport(bulkOverwrite, bulkSkipManual)}
       >
         Ranks from Riot
       </button>
@@ -292,6 +293,16 @@
         <input type="checkbox" bind:checked={bulkOverwrite} disabled={bulkImportRunning} />
         Overwrite existing values
       </label>
+      {#if bulkOverwrite}
+        <label
+          class="flex items-center gap-2 text-xs"
+          style="color: rgba(255,255,255,0.72);"
+          title="Players with a manual adjustment or override keep their ranks; blanks are still filled"
+        >
+          <input type="checkbox" bind:checked={bulkSkipManual} disabled={bulkImportRunning} />
+          Skip manually adjusted
+        </label>
+      {/if}
     </div>
 
     {#if bulkImportRunning}
@@ -342,8 +353,8 @@
         a few hundred players take several minutes. Leave this tab open.
       {:else}
         Applies to the <strong style="color: rgba(255,255,255,0.82);">{statusFilter}</strong> filter and
-        saves directly. Rows that already have values are skipped unless overwrite is on, and a manual
-        override is never touched.
+        saves directly. Rows that already have values are skipped unless overwrite is on (manually adjusted
+        players stay skipped if "Skip manually adjusted" is ticked), and a manual override is never touched.
       {/if}
     </p>
   </div>
@@ -415,7 +426,7 @@
         >
           <button
             type="button"
-            class="flex w-full items-center gap-3 p-3 text-left"
+            class="flex w-full flex-wrap items-center gap-x-3 gap-y-1.5 p-3 text-left sm:flex-nowrap"
             style="cursor: pointer;"
             onclick={() => (expandedId = isExpanded ? null : signup.id)}
           >
@@ -426,12 +437,15 @@
                 : '0deg'});">▶</span
             >
             <span
-              class="rounded px-2 py-0.5 text-[10px] font-bold uppercase"
+              class="rounded px-2 py-0.5 text-[10px] font-bold whitespace-nowrap uppercase"
               style={statusStyle(signup.status)}
             >
               {signup.status}
             </span>
-            <span class="min-w-0 flex-1 truncate text-sm font-semibold" style="color: var(--text);">
+            <span
+              class="min-w-0 flex-1 basis-40 truncate text-sm font-semibold"
+              style="color: var(--text);"
+            >
               {signup.display_name ?? signup.profile.name}
               {#if signup.current_rank}
                 <span style="color: rgba(255,255,255,0.5);"> · {signup.current_rank}</span>
@@ -439,7 +453,7 @@
             </span>
             {#if pendingAlts > 0}
               <span
-                class="rounded px-2 py-0.5 text-[10px] font-bold uppercase"
+                class="rounded px-2 py-0.5 text-[10px] font-bold whitespace-nowrap uppercase"
                 style="background: rgba(147,197,253,0.16); color: var(--info);"
                 title="Expand this signup to approve or reject"
               >
@@ -448,7 +462,7 @@
             {/if}
             {#if usedAlt}
               <span
-                class="rounded px-2 py-0.5 text-[10px] font-bold uppercase"
+                class="rounded px-2 py-0.5 text-[10px] font-bold whitespace-nowrap uppercase"
                 style="background: rgba(134,239,172,0.14); color: var(--good-text);"
                 title="Ranks come from the alt {usedAlt}{usedAlt === higherAlt
                   ? ', which ranks higher than the main'
@@ -458,7 +472,7 @@
               </span>
             {:else if higherAlt}
               <span
-                class="rounded px-2 py-0.5 text-[10px] font-bold uppercase"
+                class="rounded px-2 py-0.5 text-[10px] font-bold whitespace-nowrap uppercase"
                 style="background: rgba(251,191,36,0.16); color: var(--gold);"
                 title="{higherAlt} has a higher base score than the main account"
               >
@@ -469,7 +483,7 @@
               <!-- On an alt, the main's V26 games no longer matter. -->
             {:else if signup.v26_comp_games == null}
               <span
-                class="rounded px-2 py-0.5 text-[10px] font-bold uppercase"
+                class="rounded px-2 py-0.5 text-[10px] font-bold whitespace-nowrap uppercase"
                 style="background: rgba(255,255,255,0.08); color: rgba(255,255,255,0.6);"
                 title="V26 games not checked yet. Run Ranks from Riot, or Fetch rank from Riot on this signup."
               >
@@ -477,7 +491,7 @@
               </span>
             {:else if !meetsGamesMinimum(signup.v26_comp_games)}
               <span
-                class="rounded px-2 py-0.5 text-[10px] font-bold uppercase"
+                class="rounded px-2 py-0.5 text-[10px] font-bold whitespace-nowrap uppercase"
                 style="background: rgba(248,113,113,0.16); color: var(--bad-text); font-variant-numeric: tabular-nums;"
                 title="Needs {MIN_V26_COMP_GAMES} V26 competitive games on the main account"
               >
@@ -486,7 +500,7 @@
             {/if}
             {#if effectiveValue(signup) != null}
               <span
-                class="rounded px-2 py-0.5 text-xs font-bold"
+                class="rounded px-2 py-0.5 text-xs font-bold whitespace-nowrap"
                 style="background: rgba(120,67,145,0.2); color: #d8b4fe; font-variant-numeric: tabular-nums;"
               >
                 {effectiveValue(signup)}

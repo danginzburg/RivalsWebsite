@@ -85,7 +85,7 @@ export async function loadPlayerCard(
     (seasons ?? []) as ProfileSeasonRow[],
     batchId
   )
-  const peakRank = await loadPeakRank(normalizedStats, riotAccounts)
+  const peakRank = await loadPeakRank(profileId, normalizedStats, riotAccounts)
 
   // The current team, chosen as the profile does: the active season's spot on an approved team.
   const membership = activeSeason?.id

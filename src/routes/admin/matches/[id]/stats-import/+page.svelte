@@ -37,7 +37,7 @@
 
 <PageContainer>
   <div class="flex justify-center py-6 sm:py-8">
-    <div class="w-full max-w-4xl">
+    <div class="w-full max-w-4xl min-w-0">
       <header class="admin-import-head">
         <div class="flex min-w-0 items-center gap-3">
           <Swords size={30} style="color: rgba(255,255,255,0.72); flex-shrink: 0;" />

@@ -38,6 +38,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
   const body = await request.json().catch(() => ({}))
 
   const overwrite = body.overwrite === true
+  const skipManual = body.skipManual === true
   const status = typeof body.status === 'string' && body.status ? body.status : 'pending'
   const seasonId = typeof body.seasonId === 'string' ? body.seasonId : null
   const cursor = Number.isInteger(body.cursor) && body.cursor > 0 ? (body.cursor as number) : 0
@@ -56,7 +57,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
   let query = supabaseAdmin
     .from('player_signups')
     .select(
-      'id, profile_id, tracker_links, current_rank, peak_rank, computed_value, v26_comp_games, alt_check'
+      'id, profile_id, tracker_links, current_rank, peak_rank, computed_value, v26_comp_games, alt_check, manual_adjustment, manual_value_override'
     )
     .order('created_at', { ascending: true })
     .order('id', { ascending: true })
@@ -96,6 +97,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
     accounts: gamesAccounts.get(s.profile_id) ?? [],
     alts: alts.get(s.profile_id) ?? [],
     alt_check: s.alt_check,
+    manual: s.manual_value_override != null || Number(s.manual_adjustment ?? 0) !== 0,
   }))
   const deps: BulkImportDeps = {
     async lookupRiot(target, opts) {
@@ -140,6 +142,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
       try {
         const report = await runBulkImport(rows, deps, {
           overwrite,
+          skipManual,
           onProgress: (event) => send(event),
         })
         report.failed += altRows.length

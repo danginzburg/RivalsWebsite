@@ -72,15 +72,109 @@ describe('tallyMatches', () => {
 })
 
 describe('out-of-group games', () => {
-  it('leave the record, maps, rounds and points untouched', () => {
-    const lines = tallyMatches([
-      match({}),
-      match({
-        out_of_group: true,
-        maps: [{ team_a_rounds: 13, team_b_rounds: 0 }],
-      }),
+  it('count for points and their own W–L only', () => {
+    const lines = tallyMatches(
+      [
+        match({}),
+        match({
+          out_of_group: true,
+          maps: [{ team_a_rounds: 13, team_b_rounds: 0 }],
+        }),
+      ],
+      { awardPoints: false }
+    )
+    const inGroupOnly = tallyMatches([match({})], { awardPoints: false }).get('a')!
+    expect(lines.get('a')).toEqual({ ...inGroupOnly, oog_wins: 1, oog_points: 1, points: 2 })
+    expect(lines.get('b')).toMatchObject({ wins: 0, losses: 1, oog_losses: 1, round_diff: 0 })
+  })
+
+  const five = ['a1', 'a2', 'a3', 'a4', 'a5'].map((id) => ({ id, name: id, group: 'A' }))
+  const grouped = [
+    ...five,
+    { id: 'b1', name: 'b1', group: 'B' },
+    { id: 'b2', name: 'b2', group: 'B' },
+    { id: 'b3', name: 'b3', group: 'B' },
+  ]
+  // Week of Mon 2026-11-02: A settles as a1 > a2 > a3 > a4 > a5.
+  const week1 = [
+    ['a1', 'a2'],
+    ['a1', 'a3'],
+    ['a1', 'a4'],
+    ['a2', 'a3'],
+    ['a2', 'a4'],
+    ['a3', 'a4'],
+    ['a4', 'a5'],
+  ].map(([w, l]) =>
+    match({ at: '2026-11-03T20:00:00Z', team_a_id: w, team_b_id: l, winner_team_id: w })
+  )
+  const oog = (id: string, w: string, l: string, at: string | null) =>
+    match({ id, at, out_of_group: true, team_a_id: w, team_b_id: l, winner_team_id: w })
+  const rivals = { awardPoints: false }
+
+  it('are worth 1.5 against a team in its group’s top 4 at the start of the week', () => {
+    const rows = computeStandings(
+      grouped,
+      [
+        ...week1,
+        oog('top', 'b1', 'a4', '2026-11-10T20:00:00Z'),
+        oog('bottom', 'b2', 'a5', '2026-11-10T20:00:00Z'),
+        oog('undated', 'b3', 'a1', null),
+      ],
+      [],
+      rivals
+    )
+    const by = new Map(rows.map((r) => [r.team_id, r]))
+    expect(by.get('b1')).toMatchObject({ oog_wins: 1, oog_points: 1.5, points: 1.5 })
+    expect(by.get('b2')).toMatchObject({ oog_points: 1, points: 1 })
+    expect(by.get('b3')).toMatchObject({ oog_points: 1 })
+  })
+
+  it('judge the top 4 on the table before the week, not results within it', () => {
+    // a5 beats a4 twice in the week of the out-of-group game: a5 is still 5th
+    // for that week's game.
+    const sameWeek = [1, 2].map(() =>
+      match({ at: '2026-11-10T18:00:00Z', team_a_id: 'a5', team_b_id: 'a4', winner_team_id: 'a5' })
+    )
+    const rows = computeStandings(
+      grouped,
+      [...week1, ...sameWeek, oog('x', 'b1', 'a5', '2026-11-11T20:00:00Z')],
+      [],
+      rivals
+    )
+    expect(rows.find((r) => r.team_id === 'b1')!.oog_points).toBe(1)
+  })
+
+  it('rank on whole points: a half point only counts once it makes one', () => {
+    const rows = computeStandings(
+      grouped,
+      [
+        ...week1,
+        // b1: one top-4 win (1.5). b2: one in-group win (1).
+        oog('t1', 'b1', 'a1', '2026-11-10T20:00:00Z'),
+        match({ team_a_id: 'b2', team_b_id: 'b3', winner_team_id: 'b2' }),
+      ],
+      [],
+      rivals
+    )
+    const groupB = rows.filter((r) => r.team_id.startsWith('b'))
+    // Level on 1 whole point; b2's in-group series record breaks it.
+    expect(groupB.map((r) => [r.team_id, r.points])).toEqual([
+      ['b2', 1],
+      ['b1', 1.5],
+      ['b3', 0],
     ])
-    expect(lines.get('a')).toEqual(tallyMatches([match({})]).get('a'))
+
+    const twoTopWins = computeStandings(
+      grouped,
+      [
+        ...week1,
+        oog('t1', 'b1', 'a1', '2026-11-10T20:00:00Z'),
+        oog('t2', 'b1', 'a2', '2026-11-10T21:00:00Z'),
+      ],
+      [],
+      rivals
+    )
+    expect(twoTopWins.find((r) => r.team_id === 'b1')!.points).toBe(3)
   })
 })
 
@@ -109,7 +203,7 @@ describe('computeStandings', () => {
     expect(b.rank).toBe(1)
   })
 
-  it('gives no points outside external tournaments and ranks on record', () => {
+  it('gives Rivals seasons a point per series win', () => {
     const rows = computeStandings(
       teams,
       [
@@ -120,8 +214,8 @@ describe('computeStandings', () => {
       [adjustment('a', { wins: 1 })],
       { awardPoints: false }
     )
-    expect(rows.every((r) => r.points === 0)).toBe(true)
-    // Level on wins, so fewer losses decides it: C is 2-0, A is 2-1.
+    expect(rows.map((r) => r.points)).toEqual([2, 2, 0])
+    // Level on points, C beat A head to head (and is 2-0 to A's 2-1).
     expect(rows.map((r) => [r.team_id, r.wins, r.losses])).toEqual([
       ['c', 2, 0],
       ['a', 2, 1],
@@ -129,11 +223,11 @@ describe('computeStandings', () => {
     ])
   })
 
-  it('breaks map-diff ties on raw map wins before round diff', () => {
+  it('breaks map-diff ties on round diff', () => {
     const rows = computeStandings(
       teams,
       [
-        // Both +2 map diff; A has the better round diff, C the more map wins.
+        // Both 1-0 and +2 map diff; A has the better round diff.
         match({
           team_a_id: 'a',
           team_b_id: 'b',
@@ -161,14 +255,16 @@ describe('computeStandings', () => {
       [],
       { awardPoints: false }
     )
-    expect(rows.map((r) => r.team_id)).toEqual(['c', 'a', 'b'])
+    expect(rows.map((r) => r.team_id)).toEqual(['a', 'c', 'b'])
   })
 
-  it('ranks a points table on points and maps, not the losses column', () => {
+  it('breaks points ties on series W–L before maps, then Buchholz', () => {
     const rows = computeStandings(
       [...teams, { id: 'd', name: 'Delta' }],
       [
-        // C is 1-1 and A is 1-0, both on 3 points and +1 maps; C has more map wins.
+        // A, C and D all on 3 points with no head-to-head among A, C and D
+        // except D over C. A and D are 1-0, C is 1-1. A and D are level on
+        // maps and rounds; D beat C (3 points), A beat B (0): D's Buchholz wins.
         match({ team_a_id: 'c', team_b_id: 'b', winner_team_id: 'c' }),
         match({
           team_a_id: 'd',
@@ -181,7 +277,28 @@ describe('computeStandings', () => {
       ],
       []
     )
-    expect(rows.map((r) => r.team_id)).toEqual(['c', 'a', 'd', 'b'])
+    expect(rows.map((r) => r.team_id)).toEqual(['d', 'a', 'c', 'b'])
+  })
+
+  it('puts head-to-head ahead of the series record', () => {
+    const rows = computeStandings(
+      [...teams, { id: 'd', name: 'Delta' }],
+      [
+        // A and C on 2 points; C is 2-1 to A's 2-2, but A beat C.
+        match({ team_a_id: 'a', team_b_id: 'c', winner_team_id: 'a' }),
+        match({ team_a_id: 'a', team_b_id: 'd', winner_team_id: 'a' }),
+        match({ team_a_id: 'd', team_b_id: 'a', winner_team_id: 'd' }),
+        match({ team_a_id: 'b', team_b_id: 'a', winner_team_id: 'b' }),
+        match({ team_a_id: 'c', team_b_id: 'b', winner_team_id: 'c' }),
+        match({ team_a_id: 'c', team_b_id: 'd', winner_team_id: 'c' }),
+      ],
+      [],
+      { awardPoints: false }
+    )
+    expect(rows.slice(0, 2).map((r) => [r.team_id, r.wins, r.losses])).toEqual([
+      ['a', 2, 2],
+      ['c', 2, 1],
+    ])
   })
 
   it('places pinned teams in their slot and fills around them', () => {

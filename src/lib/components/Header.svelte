@@ -43,11 +43,14 @@
   const isAdmin = $derived(user?.role === 'admin')
   const hasActivePickem = $derived($page.data.hasActivePickem ?? false)
   // While an external event is the active season, hide the Rivals-only tabs
-  // (Calculator, Rulebook, FAQ, Signup) — that event hosts them elsewhere.
+  // (Rulebook, FAQ, Signup) — that event hosts them elsewhere.
   const isExternalSeason = $derived($page.data.activeSeasonKind === 'external')
   // Signups for the next season can open while an external event is active, so
   // the Signup tab follows the signup season instead.
   const signupsOpen = $derived($page.data.signupsOpen ?? false)
+  // The Calculator tab appears once the signup season's calculator opens
+  // (scheduled or opened by hand on the admin Seasons tab).
+  const calculatorOpen = $derived($page.data.calculatorOpen ?? false)
   // Rulebook and FAQ stay out of the nav until an admin publishes them.
   const rulebookPublished = $derived($page.data.rulebookPublished ?? false)
   const faqPublished = $derived($page.data.faqPublished ?? false)
@@ -80,10 +83,12 @@
     { href: '/events', label: 'Events', icon: CalendarClock },
     { href: '/hall-of-fame', label: 'Hall of Fame', icon: Award },
     { href: '/stats', label: 'Stats', icon: BarChart3 },
+    ...(calculatorOpen
+      ? [{ href: '/team-balance' as NavHref, label: 'Calculator', icon: Calculator }]
+      : []),
     ...(isExternalSeason
       ? []
       : [
-          { href: '/team-balance' as NavHref, label: 'Calculator', icon: Calculator },
           ...(rulebookPublished
             ? [{ href: '/rulebook' as NavHref, label: 'Rulebook', icon: BookOpen }]
             : []),

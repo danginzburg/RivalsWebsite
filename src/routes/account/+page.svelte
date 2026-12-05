@@ -17,7 +17,7 @@
 
 <PageContainer>
   <div class="flex justify-center px-4 py-8">
-    <div class="w-full max-w-xl">
+    <div class="w-full max-w-xl min-w-0">
       <div class="mb-6">
         <PageHeading
           title="Link your Riot account"

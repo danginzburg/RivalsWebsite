@@ -7,6 +7,7 @@ import {
   computeStandings,
   countsTowardStandings,
   isOutOfGroup,
+  rankingPoints,
   type ComputedStandingsRow,
   type StandingsAdjustment,
   type StandingsMatch,
@@ -33,6 +34,8 @@ type MatchRow = {
   id: string
   stage: string | null
   metadata: Record<string, unknown> | null
+  scheduled_at: string | null
+  ended_at: string | null
   team_a_id: string
   team_b_id: string
   team_a_score: number | null
@@ -50,7 +53,7 @@ export type SeasonStandings = {
   groups: string[]
   /** Matches that fed the table (regular season and unfiled). */
   matchCount: number
-  /** Regular-season matches left out as out-of-group games. */
+  /** Regular-season out-of-group games: points and their own W–L only. */
   outOfGroupCount: number
   /** External tournaments award points; Rivals seasons do not. */
   awardPoints: boolean
@@ -90,7 +93,7 @@ export async function calculateSeasonStandings(seasonId: string): Promise<Season
     supabaseAdmin
       .from('matches')
       .select(
-        'id, stage, metadata, team_a_id, team_b_id, team_a_score, team_b_score, winner_team_id, match_maps (team_a_rounds, team_b_rounds, is_voided)'
+        'id, stage, metadata, scheduled_at, ended_at, team_a_id, team_b_id, team_a_score, team_b_score, winner_team_id, match_maps (team_a_rounds, team_b_rounds, is_voided)'
       )
       .eq('season_id', seasonId)
       .eq('status', 'completed')
@@ -128,6 +131,8 @@ export async function calculateSeasonStandings(seasonId: string): Promise<Season
     // Designation-only matches ("Week 3") count as regular season, the same
     // reading the stat batch generator uses.
     stage: resolveMatchStage({ stage: m.stage, metadata: m.metadata } as never),
+    // The week an out-of-group win is judged in (top 4 or not).
+    at: m.scheduled_at ?? m.ended_at,
     team_a_id: m.team_a_id,
     team_b_id: m.team_b_id,
     team_a_score: m.team_a_score,
@@ -252,13 +257,20 @@ export async function publishSeasonStandings(
         round_wins: row.round_wins,
         round_losses: row.round_losses,
         round_diff: row.round_diff,
-        points: row.points,
+        // The column is whole points, which is what teams rank on; the half
+        // points a top-4 win leaves over are kept in metadata.
+        points: rankingPoints(row.points),
         tiebreaker_score: row.round_diff,
         rank: row.rank,
         import_batch_id: batchId,
         metadata: {
           source: COMPUTED_SOURCE,
           group: row.group,
+          points_exact: row.points,
+          oog_wins: row.oog_wins,
+          oog_losses: row.oog_losses,
+          oog_points: row.oog_points,
+          buchholz: row.buchholz,
           auto: row.auto,
           adjusted: Boolean(row.adjustment),
         },
