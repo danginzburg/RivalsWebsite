@@ -174,6 +174,7 @@
       currentRank: state.currentRank || null,
       peakRank: state.peakRank || null,
       performance: signup.performance,
+      scale: signup.scale,
     })
     const adjustment = Number(signup.manual_adjustment ?? 0)
     return {
@@ -185,12 +186,11 @@
 
   const fmt = (n: number | null, digits = 2) => (n == null ? '—' : n.toFixed(digits))
 
-  /** "+0.40 SD vs Immortal 1 · S3 835 + S4 469 rounds": what the bonus is built on. */
+  /** "+0.40 SD vs league · S3 835 + S4 469 rounds": what the performance score is built on. */
   function performanceLabel(p: SignupPerformance) {
     const sign = p.perf < 0 ? '−' : '+'
-    const vs = p.rankThen ? ` vs ${p.rankThen}` : ''
     const rounds = p.seasons.map((s) => `${s.code.replace(/^rivals/, 'S')} ${s.rounds}`).join(' + ')
-    return `${sign}${Math.abs(p.perf).toFixed(2)} SD${vs} · ${rounds} rounds`
+    return `${sign}${Math.abs(p.perf).toFixed(2)} SD vs league · ${rounds} rounds`
   }
   const signed = (n: number) => `${n < 0 ? '−' : '+'}${Math.abs(n).toFixed(2)}`
 
@@ -583,7 +583,7 @@
                 {/if}
               </div>
 
-              <!-- Main against alts: games since V26 Act 1 and base score, without the bonus. -->
+              <!-- Main against alts: games since V26 Act 1 and rank score, before performance. -->
               {#if signup.alt_check || alts.length > 0}
                 <ul
                   class="mb-3 rounded-md p-2 text-[11px]"
@@ -715,12 +715,15 @@
                     = {fmt(score.weightedRankScore)}
                   </span>
                   <span>
-                    Bonus {signed(score.bonus)}
+                    Performance {fmt(score.performanceScore)}
                     {#if signup.performance}
                       ({performanceLabel(signup.performance)})
                     {:else}
-                      (no Season 3/4 stats)
+                      (no Season 3/4 stats: rank average, capped at rank)
                     {/if}
+                  </span>
+                  <span>
+                    0.75 × {fmt(score.weightedRankScore)} + 0.25 × {fmt(score.performanceScore)}
                     {#if score.adjustment !== 0}
                       · Adjustment {signed(score.adjustment)}
                     {/if}

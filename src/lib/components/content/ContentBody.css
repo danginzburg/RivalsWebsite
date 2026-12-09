@@ -180,3 +180,47 @@
 .content-body > :last-child {
   margin-bottom: 0;
 }
+
+.cb-heading-lg {
+  margin: 1.75rem 0 0.625rem;
+  font-size: 1.1875rem;
+  letter-spacing: -0.01em;
+}
+
+.cb-figure {
+  margin: 1.25rem 0;
+}
+
+.cb-figure-link {
+  display: block;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 0.5rem;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.cb-figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 36rem;
+  object-fit: contain;
+}
+
+.cb-figure figcaption {
+  margin-top: 0.5rem;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.cb-clip {
+  margin: 1.25rem 0;
+}
+
+.cb-divider {
+  margin: 1.75rem 0;
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}

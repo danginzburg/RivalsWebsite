@@ -16,7 +16,9 @@ import {
   type BulkSignupRow,
   type SignupPatch,
 } from '$lib/server/signups/bulk-import'
-import { loadPerformanceForPlayers } from '$lib/server/signups/performance'
+import { loadPerformanceForPlayers, loadScoringContext } from '$lib/server/signups/performance'
+import { rescoreSeasonSignups } from '$lib/server/signups/rescore'
+import type { PerformanceScale } from '$lib/signups/formula'
 import { inBackground } from '$lib/server/discord/announce'
 import { syncRatingsList } from '$lib/server/discord/ratings'
 
@@ -57,7 +59,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
   let query = supabaseAdmin
     .from('player_signups')
     .select(
-      'id, profile_id, tracker_links, current_rank, peak_rank, computed_value, v26_comp_games, alt_check, manual_adjustment, manual_value_override'
+      'id, profile_id, season_id, tracker_links, current_rank, peak_rank, computed_value, v26_comp_games, alt_check, manual_adjustment, manual_value_override'
     )
     .order('created_at', { ascending: true })
     .order('id', { ascending: true })
@@ -84,6 +86,13 @@ export const POST: RequestHandler = async ({ locals, request }) => {
     gamesAccountsFor(signups),
     loadAltAccounts(signups.map((s) => s.profile_id)),
   ])
+  // Each season's scale, built from its signups as they stand before this call.
+  const seasonIds = [...new Set(signups.map((s) => s.season_id).filter((id): id is string => !!id))]
+  const scales = new Map<string, PerformanceScale | null>(
+    await Promise.all(
+      seasonIds.map(async (id) => [id, (await loadScoringContext(id)).scale] as const)
+    )
+  )
   const rows: BulkSignupRow[] = signups.map((s) => ({
     id: s.id,
     display_name: s.display_name,
@@ -93,6 +102,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
     computed_value: s.computed_value,
     puuid: puuids.get(s.profile_id) ?? null,
     performance: performance.get(s.profile_id) ?? null,
+    scale: (s.season_id && scales.get(s.season_id)) || null,
     v26_comp_games: s.v26_comp_games,
     accounts: gamesAccounts.get(s.profile_id) ?? [],
     alts: alts.get(s.profile_id) ?? [],
@@ -146,6 +156,10 @@ export const POST: RequestHandler = async ({ locals, request }) => {
           onProgress: (event) => send(event),
         })
         report.failed += altRows.length
+        // New ranks move the season's scale, so every score there is redone.
+        if (report.updated > 0) {
+          for (const id of seasonIds) await rescoreSeasonSignups(id)
+        }
         // New ranks re-rate approved players too, so #ratings catches up.
         if (report.processed > 0) inBackground('ratings list', syncRatingsList)
         send({

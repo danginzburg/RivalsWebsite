@@ -14,7 +14,8 @@ export type RecentComment = {
   entityLabel: string
   /**
    * Path segment identifying the thread's page — the row id for matches and
-   * players, the season *code* for seasons, since that is what /events routes on.
+   * players, the season *code* for seasons (what /events routes on), and the
+   * slug for articles.
    */
   entityRef: string
 }
@@ -131,6 +132,7 @@ async function loadEntityRefs(comments: RecentRow[]): Promise<Map<string, Entity
     resolveMatches(byType.get('match') ?? [], refs),
     resolvePlayers(byType.get('player') ?? [], refs),
     resolveSeasons(byType.get('season') ?? [], refs),
+    resolveArticles(byType.get('article') ?? [], refs),
   ])
 
   return refs
@@ -193,5 +195,20 @@ async function resolveSeasons(ids: string[], refs: Map<string, EntityRef>) {
       label: season.name ?? season.code,
       ref: season.code,
     })
+  }
+}
+
+async function resolveArticles(ids: string[], refs: Map<string, EntityRef>) {
+  if (ids.length === 0) return
+  const { data } = await supabaseAdmin
+    .from('articles')
+    .select('id, slug, title')
+    .eq('status', 'published')
+    .in('id', Array.from(new Set(ids)))
+
+  // Drafts and deleted articles drop out, so the feed never links to a page the reader can't open.
+  for (const row of data ?? []) {
+    const article = row as { id: string; slug: string; title: string }
+    refs.set(`article:${article.id}`, { label: article.title, ref: article.slug })
   }
 }

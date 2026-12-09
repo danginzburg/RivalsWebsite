@@ -194,3 +194,70 @@ describe('validateSiteContent', () => {
     expect(validateSiteContent('rulebook', rulebook)).toEqual([])
   })
 })
+
+describe('media and article syntax', () => {
+  it('reads ## as a large heading and ### as a small one', () => {
+    const blocks = parseContent('## Big\n### Small\n#### Smaller')
+    expect(blocks).toMatchObject([
+      { type: 'h', level: 2 },
+      { type: 'h', level: 3 },
+      { type: 'h', level: 3 },
+    ])
+  })
+
+  it('parses an image line with and without a caption', () => {
+    const [captioned, bare] = parseContent(
+      '![The **final** round](https://cdn.example.com/a.png)\n![](/images/b.webp)'
+    )
+    expect(captioned).toMatchObject({
+      type: 'image',
+      src: 'https://cdn.example.com/a.png',
+      alt: 'The final round',
+    })
+    expect(bare).toMatchObject({ type: 'image', src: '/images/b.webp', caption: [], alt: '' })
+  })
+
+  it('never turns an unsafe image source into an image', () => {
+    for (const src of [
+      'javascript:alert(1)',
+      'data:image/png;base64,AAAA',
+      '//evil.example/x.png',
+    ]) {
+      expect(parseContent(`![x](${src})`)[0].type).toBe('p')
+    }
+  })
+
+  it('embeds a supported clip link alone on a line', () => {
+    const blocks = parseContent(
+      'Watch this:\nhttps://youtu.be/dQw4w9WgXcQ\n\nhttps://example.com/page'
+    )
+    expect(blocks.map((b) => b.type)).toEqual(['p', 'clip', 'p'])
+    expect(blocks[1]).toEqual({ type: 'clip', url: 'https://youtu.be/dQw4w9WgXcQ' })
+  })
+
+  it('does not embed a clip link inside a sentence', () => {
+    expect(parseContent('See https://youtu.be/dQw4w9WgXcQ for more')[0].type).toBe('p')
+  })
+
+  it('reads --- as a divider outside tables only', () => {
+    expect(parseContent('a\n---\nb').map((b) => b.type)).toEqual(['p', 'divider', 'p'])
+    expect(parseContent('| a |\n|---|\n| b |').map((b) => b.type)).toEqual(['table'])
+  })
+
+  it('links bare addresses and leaves sentence punctuation outside', () => {
+    expect(parseInline('Go to https://example.com/x.')).toEqual([
+      { type: 'text', text: 'Go to ' },
+      {
+        type: 'link',
+        text: 'https://example.com/x',
+        href: 'https://example.com/x',
+        external: true,
+      },
+      { type: 'text', text: '.' },
+    ])
+    // An explicit link keeps its own text.
+    expect(parseInline('[site](https://example.com)')).toMatchObject([
+      { type: 'link', text: 'site', href: 'https://example.com' },
+    ])
+  })
+})

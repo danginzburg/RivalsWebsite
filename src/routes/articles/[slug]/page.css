@@ -1,0 +1,128 @@
+.at {
+  max-width: 46rem;
+}
+
+.at-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.at-back,
+.at-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: color 0.15s;
+}
+
+.at-back {
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.at-back:hover {
+  color: var(--accent-text);
+}
+
+.at-edit {
+  padding: 0.375rem 0.75rem;
+  border-radius: 0.375rem;
+  background: rgba(59, 130, 246, 0.2);
+  color: var(--info);
+}
+
+.at-draft {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1.25rem;
+  padding: 0.625rem 0.875rem;
+  border-radius: 0.5rem;
+  border: 1px solid rgba(234, 179, 8, 0.35);
+  background: rgba(234, 179, 8, 0.1);
+  font-size: 0.8125rem;
+  color: #fde68a;
+}
+
+.at-head {
+  margin-bottom: 1.5rem;
+}
+
+.at-title {
+  font-size: 2.25rem;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--title);
+  text-shadow: 0 3px 8px var(--accent);
+}
+
+.at-summary {
+  margin-top: 0.75rem;
+  font-size: 1.0625rem;
+  line-height: 1.55;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.at-byline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 1rem;
+  font-size: 0.8125rem;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.at-author {
+  font-weight: 700;
+  color: var(--accent-text);
+  text-decoration: none;
+}
+
+.at-author:hover {
+  text-decoration: underline;
+}
+
+.at-dot {
+  opacity: 0.5;
+}
+
+.at-read {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.at-cover {
+  display: block;
+  width: 100%;
+  max-height: 28rem;
+  margin-bottom: 1.75rem;
+  border-radius: 0.75rem;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  object-fit: cover;
+}
+
+/* Articles read at a slightly larger size than rulebook text. */
+.at-body :global(.content-body) {
+  --cb-size: 1rem;
+  --cb-color: rgba(255, 255, 255, 0.82);
+  max-width: none;
+}
+
+.at-comments {
+  margin-top: 2.5rem;
+  scroll-margin-top: 5rem;
+}
+
+@media (max-width: 640px) {
+  .at-title {
+    font-size: 1.75rem;
+  }
+}

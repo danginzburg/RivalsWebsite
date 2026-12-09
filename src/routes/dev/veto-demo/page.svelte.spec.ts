@@ -21,6 +21,7 @@ it('keeps captain roles distinct when their display names match', async () => {
     calculatorOpen: false,
     rulebookPublished: false,
     faqPublished: false,
+    articlesPublished: false,
     unreadNotifications: 0,
     adminQueue: [],
     leagueTeams: [],

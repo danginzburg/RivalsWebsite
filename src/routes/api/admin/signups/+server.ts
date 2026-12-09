@@ -9,7 +9,13 @@ import {
   parseAdjustment,
   parseScore,
 } from '$lib/server/signups'
-import { loadPerformanceFor, loadPerformanceForPlayers } from '$lib/server/signups/performance'
+import {
+  loadPerformanceFor,
+  loadPerformanceForPlayers,
+  loadScoringContext,
+} from '$lib/server/signups/performance'
+import { rescoreSeasonSignups } from '$lib/server/signups/rescore'
+import type { PerformanceScale } from '$lib/signups/formula'
 import { createNotification } from '$lib/server/notifications'
 import { loadAltAccounts, syncPrimaryRiotName } from '$lib/server/players/riot-accounts'
 import { withSignupRiotIds } from '$lib/server/signups/riot-ids'
@@ -69,8 +75,15 @@ export const GET: RequestHandler = async ({ locals, url }) => {
   const profileById = new Map((profiles ?? []).map((p) => [p.id, p]))
   // A player's alts are reviewed inside their signup.
   const alts = await loadAltAccounts(profileIds)
-  // Performance is shown in the score breakdown; none means no league stats, so no bonus.
+  // Performance is shown in the score breakdown; none means no league stats.
   const performance = await loadPerformanceForPlayers(rows.map((r) => r.profile_id))
+  // Each season's scale, so the page can recompute a score live from edited ranks.
+  const seasonIds = [...new Set(rows.map((r) => r.season_id).filter((id): id is string => !!id))]
+  const scales = new Map<string, PerformanceScale | null>(
+    await Promise.all(
+      seasonIds.map(async (id) => [id, (await loadScoringContext(id)).scale] as const)
+    )
+  )
 
   return json({
     signups: rows.map((row) => {
@@ -81,6 +94,7 @@ export const GET: RequestHandler = async ({ locals, url }) => {
         performance: perf
           ? { perf: perf.perf, rankThen: perf.rankThen, trust: perf.trust, seasons: perf.seasons }
           : null,
+        scale: (row.season_id && scales.get(row.season_id)) || null,
         alts: (alts.get(row.profile_id) ?? []).map(({ id, riotId, status }) => ({
           id,
           riotId,
@@ -107,7 +121,7 @@ export const PATCH: RequestHandler = async ({ locals, request }) => {
 
   const { data: existing } = await supabaseAdmin
     .from('player_signups')
-    .select('id, profile_id, status, current_rank, peak_rank, manual_adjustment')
+    .select('id, profile_id, season_id, status, current_rank, peak_rank, manual_adjustment')
     .eq('id', id)
     .maybeSingle()
 
@@ -121,10 +135,16 @@ export const PATCH: RequestHandler = async ({ locals, request }) => {
   const displayName =
     body.displayName !== undefined ? normalizeOptional(body.displayName) : currentRiotName
 
+  const scoring = existing.season_id
+    ? await loadScoringContext(existing.season_id)
+    : { performance: null, scale: null }
   const computedValue = computeSignupValue({
     current_rank: currentRank,
     peak_rank: peakRank,
-    performance: await loadPerformanceFor(existing.profile_id),
+    performance:
+      scoring.performance?.get(existing.profile_id) ??
+      (scoring.performance ? null : await loadPerformanceFor(existing.profile_id)),
+    scale: scoring.scale,
   })
 
   // `undefined` leaves the adjustment alone; blank clears it to 0.
@@ -205,8 +225,23 @@ export const PATCH: RequestHandler = async ({ locals, request }) => {
     })
   }
 
+  // The season's scale is built from its signups' ranks (rejected ones left
+  // out), so new ranks or a move in or out of rejected can shift everyone.
+  const poolChanged =
+    currentRank !== existing.current_rank ||
+    peakRank !== existing.peak_rank ||
+    (existing.status === 'rejected') !== (updated.status === 'rejected')
+  let othersChanged = false
+  if (poolChanged && existing.season_id) {
+    const { changes, approvedChanged } = await rescoreSeasonSignups(existing.season_id)
+    othersChanged = approvedChanged
+    // This signup was scored on the scale before its own change; take the rescored value.
+    const own = changes.find((c) => c.profileId === existing.profile_id)
+    if (own) updated.computed_value = own.after
+  }
+
   // #ratings lists approved players: approving, un-approving or re-rating one changes it.
-  if (existing.status === 'approved' || updated.status === 'approved') {
+  if (existing.status === 'approved' || updated.status === 'approved' || othersChanged) {
     inBackground('ratings list', syncRatingsList)
   }
 

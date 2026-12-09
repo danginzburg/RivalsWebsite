@@ -31,6 +31,7 @@ const CACHEABLE_PAGES = [
   '/rulebook',
   '/teams',
   '/compare',
+  '/articles',
 ]
 
 function isCacheablePage(pathname: string): boolean {

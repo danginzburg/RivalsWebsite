@@ -5,7 +5,6 @@ import {
   buildPerformanceModel,
   parseLeagueRank,
   performanceFor,
-  weightedLeastSquares,
   type SeasonStatRow,
 } from './performance-model'
 
@@ -62,30 +61,25 @@ describe('parseLeagueRank', () => {
   })
 })
 
-describe('weightedLeastSquares', () => {
-  it('recovers a line', () => {
-    const X = [1, 2, 3, 4].map((x) => [1, x])
-    const y = [1, 2, 3, 4].map((x) => 3 + 2 * x)
-    const [a, b] = weightedLeastSquares(X, y, [1, 1, 1, 1])
-    expect(a).toBeCloseTo(3, 10)
-    expect(b).toBeCloseTo(2, 10)
-  })
-})
-
 describe('buildPerformanceModel', () => {
-  it('rates a player against their own rank, not the league', () => {
+  it('rates a player against the whole league', () => {
     const model = buildPerformanceModel([{ code: 'rivals4', weight: 1, rows: league() }])
 
-    // A Gold who posts Gold numbers is average, though below the league.
+    // Stats climb with rank, so a Gold posting Gold numbers is below the league
+    // and an Immortal posting Immortal numbers is above it.
     const gold = performanceFor(model, { profileId: 'p-avg-a-0', names: [] })!
+    const plat = performanceFor(model, { profileId: 'p-avg-a-1', names: [] })!
+    const diamond = performanceFor(model, { profileId: 'p-avg-a-2', names: [] })!
     const imm = performanceFor(model, { profileId: 'p-avg-a-4', names: [] })!
-    expect(Math.abs(gold.perf)).toBeLessThan(0.05)
-    expect(Math.abs(imm.perf)).toBeLessThan(0.05)
+    expect(gold.perf).toBeLessThan(-0.5)
+    expect(Math.abs(diamond.perf)).toBeLessThan(0.1)
+    expect(imm.perf).toBeGreaterThan(0.5)
     expect(gold.rankThen).toBe('Gold 1')
 
-    // Beating your rank is positive at any rank.
-    expect(performanceFor(model, { profileId: 'p-up-0', names: [] })!.perf).toBeGreaterThan(0.5)
-    expect(performanceFor(model, { profileId: 'p-down-4', names: [] })!.perf).toBeLessThan(-0.5)
+    // Beating your rank still helps: above the same-rank average.
+    const goldUp = performanceFor(model, { profileId: 'p-up-0', names: [] })!
+    expect(goldUp.perf).toBeGreaterThan(gold.perf)
+    expect(plat.perf).toBeGreaterThan(gold.perf)
   })
 
   it('shrinks a small sample toward zero', () => {

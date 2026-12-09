@@ -60,6 +60,7 @@ export const rankSelectOptions: AdminSelectOption[] = [
 
 export const roleSelectOptions: AdminSelectOption[] = [
   { value: 'user', label: 'User' },
+  { value: 'writer', label: 'Writer' },
   { value: 'restricted', label: 'Restricted' },
   { value: 'banned', label: 'Banned' },
   { value: 'admin', label: 'Admin' },

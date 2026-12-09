@@ -1,0 +1,20 @@
+import { json, error, type RequestHandler } from '@sveltejs/kit'
+
+import { requireWriter } from '$lib/server/auth/profile'
+import { saveArticle } from '$lib/server/articles'
+import { parseSaveBody } from './save-body'
+
+/** Create an article. Body: { article, status?, pinned? }. */
+export const POST: RequestHandler = async ({ locals, request }) => {
+  const writer = await requireWriter(locals.user)
+  const body = await request.json().catch(() => null)
+  if (!body) throw error(400, 'Invalid request')
+
+  const { article, status, pinned } = parseSaveBody(body)
+  const saved = await saveArticle(writer, null, article, {
+    status,
+    pinned,
+    expectedUpdatedAt: null,
+  })
+  return json({ article: saved })
+}

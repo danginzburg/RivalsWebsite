@@ -12,6 +12,7 @@ export const load: LayoutServerLoad = async ({ locals }) => {
     hasActivePickem,
     rulebookPublished,
     faqPublished,
+    articlesPublished,
   } = await loadNavVisibility()
 
   // Seed the header bell so the unread count is correct on first paint.
@@ -29,6 +30,7 @@ export const load: LayoutServerLoad = async ({ locals }) => {
     calculatorOpen,
     rulebookPublished,
     faqPublished,
+    articlesPublished,
     unreadNotifications,
     adminQueue,
   }

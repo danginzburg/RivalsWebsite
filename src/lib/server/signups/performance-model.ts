@@ -1,24 +1,21 @@
 import { TEAM_BALANCE_RANKS } from '$lib/team-balance'
-import { rankPoints, type Performance } from '$lib/signups/formula'
+import type { Performance } from '$lib/signups/formula'
 
 /**
- * League performance, measured against players who were the same rank.
- *
- * Teams mix ranks, so a stat line compared with the whole league mostly
- * measures rank: low ranks always score low and high ranks high. The score
- * already counts rank, so this model asks a narrower question instead — did the
- * player beat what players of their rank (and, where we know it, against that
- * strength of opponent) usually post?
+ * League performance, measured against the whole league.
  *
  * For each season:
- *   1. Each stat is regressed on rank points, plus the average rank of the
- *      opponents faced where per-map rows exist, weighted by rounds.
- *   2. A player's residual over the residual spread is their z-score for it.
+ *   1. Each stat's rounds-weighted league average and spread are taken over
+ *      every player who played.
+ *   2. A player's distance from that average over the spread is their z-score.
  *   3. The z-scores combine by STAT_WEIGHTS and are re-standardised, so 1.0 is
  *      one standard deviation in that season.
  * Across seasons the lines combine weighted by rounds × season weight, then
- * shrink toward 0 by rounds / (rounds + SHRINK_ROUNDS), so a handful of maps
- * cannot swing a player far.
+ * shrink toward 0 (league average) by rounds / (rounds + SHRINK_ROUNDS), so a
+ * handful of maps cannot swing a player far.
+ *
+ * Higher ranks post better stats, so this measure carries some rank with it;
+ * the league chose that over comparing players only with their own rank.
  *
  * Pure: the loader in `./performance` fetches the rows and caches the result.
  */
@@ -34,12 +31,6 @@ const STATS = Object.keys(STAT_WEIGHTS) as Stat[]
 /** Weighted rounds at which a player's line is trusted halfway (~9 maps). */
 export const SHRINK_ROUNDS = 200
 
-/** Fewest players with an opponent average before a season's regressions use it. */
-const MIN_OPPONENT_SAMPLE = 30
-
-/** Fewest known opponent ranks on a map before it counts toward the average. */
-const MIN_OPPONENTS_RANKED = 3
-
 /** One player's season totals, as `aggregateFullSeasonRows` produces them. */
 export type SeasonStatRow = {
   profile_id: string | null
@@ -54,22 +45,11 @@ export type SeasonStatRow = {
   league_rank: string | null
 }
 
-/** One player on one map, for the opponent-strength average. */
-export type MapStatRow = {
-  match_map_id: string
-  team_id: string
-  profile_id: string | null
-  player_name: string | null
-  rounds: number | null
-}
-
 export type SeasonInput = {
   code: string
   /** How much this season counts against the others; the latest is 1. */
   weight: number
   rows: SeasonStatRow[]
-  /** Per-map rows for this season, if any. Without them there is no opponent term. */
-  mapRows?: MapStatRow[]
 }
 
 export type RankSource = 'season' | 'later season' | 'signup'
@@ -84,15 +64,13 @@ export type PlayerSeasonLine = {
   rank: string | null
   rankSource: RankSource | null
   stats: Record<Stat, number | null>
-  /** Rounds-weighted average rank points of the opponents faced. */
-  opp: number | null
   z: Partial<Record<Stat, number>>
   /** Combined z-score for the season, in that season's standard deviations. */
   composite: number | null
 }
 
 export type PerformanceResult = Performance & {
-  /** The rank-relative performance before the small-sample shrink. */
+  /** The performance before the small-sample shrink. */
   combined: number
   /** rounds / (rounds + SHRINK_ROUNDS), on season-weighted rounds. */
   trust: number
@@ -135,34 +113,6 @@ const num = (v: unknown): number | null => {
   return Number.isFinite(n) ? n : null
 }
 
-/** Weighted least squares: coefficients b for y ≈ X·b. */
-export function weightedLeastSquares(X: number[][], y: number[], w: number[]): number[] {
-  const k = X[0]?.length ?? 0
-  const A = Array.from({ length: k }, () => new Array<number>(k).fill(0))
-  const b = new Array<number>(k).fill(0)
-  for (let i = 0; i < y.length; i++) {
-    for (let r = 0; r < k; r++) {
-      b[r] += w[i] * X[i][r] * y[i]
-      for (let c = 0; c < k; c++) A[r][c] += w[i] * X[i][r] * X[i][c]
-    }
-  }
-  // Gauss–Jordan elimination with partial pivoting.
-  for (let col = 0; col < k; col++) {
-    let piv = col
-    for (let r = col + 1; r < k; r++) if (Math.abs(A[r][col]) > Math.abs(A[piv][col])) piv = r
-    ;[A[col], A[piv]] = [A[piv], A[col]]
-    ;[b[col], b[piv]] = [b[piv], b[col]]
-    if (A[col][col] === 0) continue
-    for (let r = 0; r < k; r++) {
-      if (r === col) continue
-      const f = A[r][col] / A[col][col]
-      for (let c = col; c < k; c++) A[r][c] -= f * A[col][c]
-      b[r] -= f * b[col]
-    }
-  }
-  return b.map((v, i) => (A[i][i] === 0 ? 0 : v / A[i][i]))
-}
-
 function weightedSd(values: number[], w: number[]): number {
   const W = w.reduce((a, b) => a + b, 0)
   if (W <= 0) return 1
@@ -194,7 +144,6 @@ function toLine(season: SeasonInput, row: SeasonStatRow): PlayerSeasonLine | nul
       kast: num(row.kast_pct),
       fkfd: ((num(row.fk) ?? 0) - (num(row.fd) ?? 0)) / rounds,
     },
-    opp: null,
     z: {},
     composite: null,
   }
@@ -245,63 +194,19 @@ function fillRanks(
   })
 }
 
-/** Rounds-weighted average rank of the opponents each player faced this season. */
-function fillOpponentStrength(lines: PlayerSeasonLine[], mapRows: MapStatRow[]) {
-  if (mapRows.length === 0) return
-  const find = indexLines(lines.filter((l) => l.rank))
-  const pointsOf = (row: MapStatRow) => rankPoints(find(row.profile_id, row.player_name)?.rank)
-
-  const byMap = new Map<string, MapStatRow[]>()
-  for (const row of mapRows) {
-    const list = byMap.get(row.match_map_id) ?? []
-    list.push(row)
-    byMap.set(row.match_map_id, list)
-  }
-
-  const acc = new Map<PlayerSeasonLine, { sum: number; w: number }>()
-  const findAny = indexLines(lines)
-  for (const rows of byMap.values()) {
-    for (const row of rows) {
-      const opponents = rows
-        .filter((o) => o.team_id !== row.team_id)
-        .map(pointsOf)
-        .filter((v): v is number => v != null)
-      if (opponents.length < MIN_OPPONENTS_RANKED) continue
-      const line = findAny(row.profile_id, row.player_name)
-      if (!line) continue
-      const avg = opponents.reduce((a, b) => a + b, 0) / opponents.length
-      const w = num(row.rounds) ?? 1
-      const entry = acc.get(line) ?? { sum: 0, w: 0 }
-      entry.sum += avg * w
-      entry.w += w
-      acc.set(line, entry)
-    }
-  }
-  for (const [line, { sum, w }] of acc) line.opp = w > 0 ? sum / w : null
-}
-
-/** Rank-relative z-scores and the season composite, in place. */
-function scoreSeason(lines: PlayerSeasonLine[]) {
-  const pop = lines.filter((l) => rankPoints(l.rank) != null)
+/** Whole-league z-scores and the season composite, in place. */
+function scoreSeason(pop: PlayerSeasonLine[]) {
   if (pop.length === 0) return
-  const withOpp = pop.filter((l) => l.opp != null)
-  const useOpp = withOpp.length >= MIN_OPPONENT_SAMPLE
-  const oppRounds = withOpp.reduce((a, l) => a + l.rounds, 0)
-  const meanOpp = useOpp ? withOpp.reduce((a, l) => a + l.opp! * l.rounds, 0) / oppRounds : 0
 
   for (const stat of STATS) {
     const pts = pop.filter((l) => l.stats[stat] != null)
     if (pts.length < 3) continue
-    const X = pts.map((l) => {
-      const own = rankPoints(l.rank)!
-      return useOpp ? [1, own, l.opp ?? meanOpp] : [1, own]
-    })
     const y = pts.map((l) => l.stats[stat]!)
     const w = pts.map((l) => l.rounds)
-    const b = weightedLeastSquares(X, y, w)
-    const resid = pts.map((_, i) => y[i] - X[i].reduce((a, x, j) => a + x * b[j], 0))
-    const sd = weightedSd(resid, w)
-    pts.forEach((l, i) => (l.z[stat] = resid[i] / sd))
+    const W = w.reduce((a, b) => a + b, 0)
+    const mean = y.reduce((a, v, i) => a + v * w[i], 0) / W
+    const sd = weightedSd(y, w)
+    pts.forEach((l, i) => (l.z[stat] = (y[i] - mean) / sd))
   }
 
   const composites = pop.map((l) => {
@@ -338,7 +243,6 @@ export function buildPerformanceModel(
     season.rows.map((row) => toLine(season, row)).filter((l): l is PlayerSeasonLine => l != null)
   )
   fillRanks(bySeason, fallbackRankByProfile)
-  seasons.forEach((season, i) => fillOpponentStrength(bySeason[i], season.mapRows ?? []))
   bySeason.forEach(scoreSeason)
   return { lines: bySeason.flat(), seasons: seasons.map((s) => s.code) }
 }

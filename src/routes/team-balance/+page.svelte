@@ -12,8 +12,6 @@
     riotId: string | null
     riotIds: string[]
     rank: string | null
-    /** Peaked Immortal or Radiant: counts toward the Immortal-peak total. */
-    immortalPeak: boolean
     value: number
     isManual: boolean
     /** Only admins are sent pending signups. */
@@ -53,7 +51,8 @@
   const cap = $derived(data.cap)
   const minTotal = $derived(cap?.minTotal ?? 0)
   const maxTotal = $derived(cap?.maxTotal ?? 0)
-  const maxImmortalTotal = $derived(cap?.maxImmortalTotal ?? 0)
+  const maxHighTotal = $derived(cap?.maxHighTotal ?? 0)
+  const highThreshold = $derived(cap?.highThreshold ?? 0)
   const isAdmin = $derived(data.user?.role === 'admin')
 
   const nameKey = (name: string) => name.trim().toLowerCase()
@@ -119,16 +118,15 @@
   // is not over by float noise.
   const cents = (n: number) => Math.round(n * 100)
 
-  /** Combined score of the roster's Immortal-peak players, which has its own cap. */
-  const immortalPlayers = $derived(matchedRoster.filter((p) => p.immortalPeak))
-  const immortalTotal = $derived(immortalPlayers.reduce((sum, p) => sum + p.value, 0))
-  const immortalOver = $derived(cap !== null && cents(immortalTotal) > cents(maxImmortalTotal))
+  /** Starters scoring above the threshold count toward a cap of their own. */
+  const isHigh = (p: RatedPlayer) => cap !== null && cents(p.value) > cents(highThreshold)
+  const highPlayers = $derived(matchedRoster.filter(isHigh))
+  const highTotal = $derived(highPlayers.reduce((sum, p) => sum + p.value, 0))
+  const highOver = $derived(cap !== null && cents(highTotal) > cents(maxHighTotal))
   const totalOver = $derived(cap !== null && cents(totalValue) > cents(maxTotal))
   // Only a full five can be under the minimum; a partial roster is still being built.
   const totalUnder = $derived(cap !== null && allFilled && cents(totalValue) < cents(minTotal))
-  const isEligible = $derived(
-    cap !== null && allFilled && !totalOver && !totalUnder && !immortalOver
-  )
+  const isEligible = $derived(cap !== null && allFilled && !totalOver && !totalUnder && !highOver)
 
   /** Players already picked, so the picker does not offer duplicates. */
   const usedIds = $derived(new Set(matchedRoster.map((p) => p.profileId)))
@@ -260,13 +258,9 @@
           </div>
           {#if cap}
             <div class="tb-stat">
-              <span class="tb-stat-label">Immortal peaks</span>
-              <span
-                class="tb-stat-value"
-                class:tb-over={immortalOver}
-                class:tb-muted={!immortalOver}
-              >
-                {immortalTotal.toFixed(2)} / {maxImmortalTotal}
+              <span class="tb-stat-label">Over {highThreshold}</span>
+              <span class="tb-stat-value" class:tb-over={highOver} class:tb-muted={!highOver}>
+                {highTotal.toFixed(2)} / {maxHighTotal}
               </span>
             </div>
           {/if}
@@ -292,7 +286,7 @@
               <XCircle size={16} />
               <span>
                 <strong
-                  >{totalUnder && !totalOver && !immortalOver
+                  >{totalUnder && !totalOver && !highOver
                     ? 'Under the minimum.'
                     : 'Over the cap.'}</strong
                 >
@@ -304,9 +298,9 @@
                   Total {totalValue.toFixed(2)} is {(minTotal - totalValue).toFixed(2)} short of the
                   {minTotal} minimum.
                 {/if}
-                {#if immortalOver}
-                  Immortal-peak players total {immortalTotal.toFixed(2)}, over the
-                  {maxImmortalTotal} limit by {(immortalTotal - maxImmortalTotal).toFixed(2)}.
+                {#if highOver}
+                  Players scoring over {highThreshold} total {highTotal.toFixed(2)}, over the
+                  {maxHighTotal} limit by {(highTotal - maxHighTotal).toFixed(2)}.
                 {/if}
               </span>
             {/if}
@@ -399,9 +393,11 @@
                 <div class="tb-row-value">
                   {#if matched}
                     <span class="tb-value-num">{matched.value}</span>
-                    {#if matched.immortalPeak}
-                      <span class="tb-value-src tb-imm-src" title="Peaked Immortal or Radiant"
-                        >Imm peak</span
+                    {#if isHigh(matched)}
+                      <span
+                        class="tb-value-src tb-imm-src"
+                        title="Scores over {highThreshold}: counts toward the {maxHighTotal} limit"
+                        >over {highThreshold}</span
                       >
                     {/if}
                     {#if matched.isPending}
@@ -435,10 +431,10 @@
 
       <footer class="tb-foot">
         <p class="tb-foot-note">
-          Each player's value is their signup score: current and peak rank plus a bonus for how they
-          played against players of their rank in past seasons, with any admin adjustment. Only the
-          starting five count; subs don't. Players who peaked Immortal or Radiant also count toward
-          the Immortal-peak limit. Names that don't match a registered player are ignored.
+          Each player's value is their signup score: 75% current and peak rank, 25% how they played
+          against the whole league in past seasons, with any admin adjustment. Only the starting
+          five count; subs don't. The highest-scoring starters also count toward a limit of their
+          own. Names that don't match a registered player are ignored.
         </p>
         <button type="button" class="tb-btn" onclick={clearAll}>
           <RotateCcw size={13} /> Clear all

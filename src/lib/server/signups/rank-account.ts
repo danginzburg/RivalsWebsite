@@ -1,4 +1,4 @@
-import { computePlayerScore } from '$lib/signups/formula'
+import { rankScore } from '$lib/signups/formula'
 import type { CheckedAccount, SignupAltCheck } from '$lib/signups/alt-check'
 import { meetsGamesMinimum } from '$lib/signups/comp-games'
 import type { RankLookup } from '$lib/server/riot/henrik'
@@ -27,7 +27,7 @@ function describe(target: RankTarget, { account, rank }: RankLookup): CheckedAcc
     currentRank,
     peakRank,
     games: rank?.gamesInWindow ?? 0,
-    baseScore: computePlayerScore({ currentRank, peakRank, performance: null }).weightedRankScore,
+    baseScore: rankScore(currentRank, peakRank),
   }
 }
 
