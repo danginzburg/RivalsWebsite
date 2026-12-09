@@ -3,7 +3,7 @@ import type { SeasonExternalLink, SeasonKind, SeasonSectionKey } from '$lib/seas
 import type { SeasonSchedule } from '$lib/seasons/schedule'
 import type { MapPoolMode } from '$lib/seasons/mapPool'
 import type { SignupAltCheck } from '$lib/signups/alt-check'
-import type { Performance } from '$lib/signups/formula'
+import type { Performance, PerformanceScale } from '$lib/signups/formula'
 
 /** League performance as the admin signups list receives it. */
 export type SignupPerformance = Performance & {
@@ -36,8 +36,10 @@ export type PlayerSignup = {
   computed_value: number | null
   manual_value_override: number | null
   manual_adjustment: number
-  /** League performance behind the score bonus; null without Season 3/4 stats. */
+  /** League performance behind the performance score; null without Season 3/4 stats. */
   performance: SignupPerformance | null
+  /** The season's performance scale, to recompute the score from edited ranks. */
+  scale: PerformanceScale | null
   /** V26 competitive games on the main account; null until checked. */
   v26_comp_games: number | null
   /** The Riot ID that total is from. */
@@ -77,7 +79,7 @@ export type CommentReport = {
     body: string
     is_deleted: boolean
     created_at: string
-    entity_type: 'match' | 'player' | 'season'
+    entity_type: 'match' | 'player' | 'season' | 'article'
     entity_id: string
     /** Season code, when the thread lives on an event page. */
     entity_slug?: string | null

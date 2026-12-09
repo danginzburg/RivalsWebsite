@@ -3,10 +3,10 @@ import { fetchAllRows } from '$lib/server/supabase/fetch-all'
 import { loadPlayerDirectory } from '$lib/server/players/directory'
 import { resolveSeasonStatBatchIds } from '$lib/server/stats/season-batches'
 import { aggregateFullSeasonRows } from '$lib/server/stats/aggregate-full-season'
+import { buildPerformanceScale, rankScore, type PerformanceScale } from '$lib/signups/formula'
 import {
   buildPerformanceModel,
   performanceFor,
-  type MapStatRow,
   type PerformanceModel,
   type PerformanceResult,
   type SeasonInput,
@@ -19,7 +19,7 @@ import {
  */
 
 /**
- * The seasons the bonus is built from, oldest first, and how much each counts.
+ * The seasons performance is built from, oldest first, and how much each counts.
  * Season 4 is the most recent, so it counts double. Add each finished season
  * here (and drop the oldest) when a new one's signups open.
  */
@@ -66,11 +66,8 @@ async function buildFromDatabase(): Promise<PerformanceModel> {
       PERFORMANCE_SEASONS.map(async ({ code, weight }): Promise<SeasonInput> => {
         const season = seasonByCode.get(code) ?? null
         const batchIds = resolveSeasonStatBatchIds(season ?? { code })
-        const [rows, mapRows] = await Promise.all([
-          loadSeasonRows(batchIds, code),
-          season ? loadMapRows(season.id as string) : Promise.resolve([]),
-        ])
-        return { code, weight, rows, mapRows }
+        const rows = await loadSeasonRows(batchIds, code)
+        return { code, weight, rows }
       })
     ),
     loadSignupRanks(),
@@ -85,30 +82,6 @@ async function loadSeasonRows(batchIds: string[], code: string): Promise<SeasonS
     supabaseAdmin.from('rivals_group_stats').select('*').in('import_batch_id', batchIds).order('id')
   )
   return aggregateFullSeasonRows(rows, `season:${code}`) as unknown as SeasonStatRow[]
-}
-
-/** Per-map rows played by the season's teams, for opponent strength. */
-async function loadMapRows(seasonId: string): Promise<MapStatRow[]> {
-  const { data: teams, error } = await supabaseAdmin
-    .from('teams')
-    .select('id')
-    .eq('season_id', seasonId)
-  if (error) throw new Error(`Failed to load teams: ${error.message}`)
-  const teamIds = (teams ?? []).map((t) => t.id as string)
-  const rows: MapStatRow[] = []
-  for (let i = 0; i < teamIds.length; i += 100) {
-    const chunk = teamIds.slice(i, i + 100)
-    rows.push(
-      ...(await fetchAllRows<MapStatRow>(() =>
-        supabaseAdmin
-          .from('player_match_map_stats')
-          .select('match_map_id, team_id, profile_id, player_name, rounds')
-          .in('team_id', chunk)
-          .order('id')
-      ))
-    )
-  }
-  return rows
 }
 
 /** Each player's latest signup rank, the last resort for a season with no rank on record. */
@@ -147,4 +120,39 @@ export async function loadPerformanceForPlayers(
 
 export async function loadPerformanceFor(profileId: string): Promise<PerformanceResult | null> {
   return (await loadPerformanceForPlayers([profileId])).get(profileId) ?? null
+}
+
+/** Everything a season's signup scores need: each player's performance and the season's scale. */
+export type ScoringContext = {
+  performance: Map<string, PerformanceResult>
+  scale: PerformanceScale | null
+}
+
+/**
+ * The scoring context for a season. The scale is built from every signup in
+ * the season that isn't rejected and has both ranks, so one player's change
+ * can move everyone a little: after saving ranks, rescore the whole season
+ * (`./rescore`).
+ */
+export async function loadScoringContext(seasonId: string): Promise<ScoringContext> {
+  const rows = await fetchAllRows<{
+    profile_id: string
+    current_rank: string | null
+    peak_rank: string | null
+  }>(() =>
+    supabaseAdmin
+      .from('player_signups')
+      .select('profile_id, current_rank, peak_rank')
+      .eq('season_id', seasonId)
+      .neq('status', 'rejected')
+      .order('id')
+  )
+  const performance = await loadPerformanceForPlayers(rows.map((r) => r.profile_id))
+  const scale = buildPerformanceScale(
+    rows.map((r) => ({
+      rankScore: rankScore(r.current_rank, r.peak_rank),
+      perf: performance.get(r.profile_id)?.perf ?? null,
+    }))
+  )
+  return { performance, scale }
 }

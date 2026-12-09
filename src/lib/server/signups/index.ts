@@ -1,5 +1,10 @@
 import { error } from '@sveltejs/kit'
-import { computePlayerScore, roundRating, type Performance } from '$lib/signups/formula'
+import {
+  computePlayerScore,
+  roundRating,
+  type Performance,
+  type PerformanceScale,
+} from '$lib/signups/formula'
 
 export const MAX_TRACKER_LINKS = 5
 
@@ -64,19 +69,22 @@ export function normalizeDiscordHandle(value: unknown): string | null {
 }
 
 /**
- * Recompute the stored score from the signup's ranks and the player's league
- * performance (see `./performance`). Returns the rounded value, or null while either rank is
- * missing — an unverified player has no score.
+ * Recompute the stored score from the signup's ranks, the player's league
+ * performance and the season's scale (see `./performance`). Returns the
+ * rounded value, or null while either rank is missing — an unverified player
+ * has no score.
  */
 export function computeSignupValue(input: {
   current_rank: string | null
   peak_rank: string | null
   performance: Performance | null
+  scale: PerformanceScale | null
 }): number | null {
   const { total } = computePlayerScore({
     currentRank: input.current_rank,
     peakRank: input.peak_rank,
     performance: input.performance,
+    scale: input.scale,
   })
 
   return total == null ? null : roundRating(total)

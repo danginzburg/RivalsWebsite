@@ -1,6 +1,7 @@
 /**
- * Recompute every signup's stored score with the current formula (rank plus
- * the league-performance bonus). Run once after the formula changes.
+ * Recompute every signup's stored score with the current formula (rank and
+ * league performance, see `$lib/signups/formula`). Run once after the formula
+ * changes.
  *
  *   npx tsx --env-file=.env --tsconfig scripts/tsconfig.json scripts/recalculate-signup-scores.ts [season-code] [--apply]
  *
@@ -10,7 +11,7 @@
  */
 import { supabaseAdmin as db } from './lib/db'
 import { computeSignupValue } from '$lib/server/signups'
-import { loadPerformanceForPlayers } from '$lib/server/signups/performance'
+import { loadScoringContext } from '$lib/server/signups/performance'
 import { loadPlayerDirectory } from '$lib/server/players/directory'
 
 const args = process.argv.slice(2)
@@ -31,8 +32,8 @@ const { data: signups, error } = await db
 if (error) throw new Error(error.message)
 
 const rows = signups ?? []
-const [performance, directory] = await Promise.all([
-  loadPerformanceForPlayers(rows.map((s) => s.profile_id)),
+const [{ performance, scale }, directory] = await Promise.all([
+  loadScoringContext(season.id),
   loadPlayerDirectory(rows.map((s) => s.profile_id)),
 ])
 
@@ -42,6 +43,7 @@ for (const s of rows) {
     current_rank: s.current_rank,
     peak_rank: s.peak_rank,
     performance: performance.get(s.profile_id) ?? null,
+    scale,
   })
   const prev = s.computed_value == null ? null : Number(s.computed_value)
   if (next === prev) continue

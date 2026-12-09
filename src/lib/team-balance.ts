@@ -2,28 +2,26 @@
  * Allowed range for the combined signup score of a team's starting five. Fixed
  * in code: change it here, not in the database. Subs do not count.
  *
- * Signup scores run Iron 1 = 1 … Radiant = 25 plus up to ±3 performance bonus
- * (see `$lib/signups/formula`). Season 5 has 16 teams and 104 approved players
- * averaging about 19.06. The 80 strongest would make starting fives of about
- * 104, so the 100 ceiling makes every team start some lower-rated players. The
- * floor keeps any team from being left hopeless. The players who don't start
- * form a sub pool.
+ * Signup scores are 0.75 × rank + 0.25 × performance on a 1–25 scale (see
+ * `$lib/signups/formula`). The average Season 5 player is about Ascendant 2,
+ * which scores about 19.8, so five of them make about 99: the ceiling. The 80
+ * strongest would make starting fives of about 104, so every team starts some
+ * lower-rated players. The floor keeps any team from being left hopeless. The
+ * players who don't start form a sub pool.
  */
-export const TEAM_MIN_TOTAL = 95
-export const TEAM_MAX_TOTAL = 100
+export const TEAM_MIN_TOTAL = 94
+export const TEAM_MAX_TOTAL = 99
+
+/** Starters scoring above this count toward `TEAM_MAX_HIGH_TOTAL`. */
+export const HIGH_SCORE_THRESHOLD = 21
 
 /**
- * Highest combined score of the Immortal-peak starters (see `isImmortalPeak`).
- * One or two never reach it; it decides who can start three. At 67.5 a triple
- * is possible but costly: an Immortal 3 fits only alongside the two lowest
- * Immortal peaks, and the rest of the five must then fit under the 100 total.
+ * Highest combined score of the starters above `HIGH_SCORE_THRESHOLD`. Two
+ * always fit; it decides who can start three. At 64.5 three of the lower high
+ * scorers (about Immortal 1) can start together, but no triple fits once one
+ * of them is a top player (Immortal 3 or Radiant). Four never fit.
  */
-export const TEAM_MAX_IMMORTAL_TOTAL = 67.5
-
-/** Peaked Immortal or Radiant since V26 Act 1: the players the Immortal cap counts. */
-export function isImmortalPeak(peakRank: string | null | undefined): boolean {
-  return !!peakRank && (peakRank.startsWith('Immortal') || peakRank === 'Radiant')
-}
+export const TEAM_MAX_HIGH_TOTAL = 64.5
 
 export const MIN_TEAM_PLAYERS = 5
 export const MAX_TEAM_PLAYERS = 8

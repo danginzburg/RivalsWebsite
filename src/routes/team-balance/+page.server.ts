@@ -6,8 +6,8 @@ import { loadPlayerDirectory } from '$lib/server/players/directory'
 import {
   TEAM_MIN_TOTAL,
   TEAM_MAX_TOTAL,
-  TEAM_MAX_IMMORTAL_TOTAL,
-  isImmortalPeak,
+  TEAM_MAX_HIGH_TOTAL,
+  HIGH_SCORE_THRESHOLD,
 } from '$lib/team-balance'
 
 /**
@@ -26,7 +26,8 @@ export const load = async ({ locals }: { locals: App.Locals }) => {
   const teamCap = {
     minTotal: TEAM_MIN_TOTAL,
     maxTotal: TEAM_MAX_TOTAL,
-    maxImmortalTotal: TEAM_MAX_IMMORTAL_TOTAL,
+    maxHighTotal: TEAM_MAX_HIGH_TOTAL,
+    highThreshold: HIGH_SCORE_THRESHOLD,
   }
 
   // The caps stay hidden from players until the season is marked active, so they
@@ -48,7 +49,7 @@ export const load = async ({ locals }: { locals: App.Locals }) => {
   const { data: signups, error: signupsError } = await supabaseAdmin
     .from('player_signups')
     .select(
-      'profile_id, status, current_rank, peak_rank, computed_value, manual_value_override, manual_adjustment'
+      'profile_id, status, current_rank, computed_value, manual_value_override, manual_adjustment'
     )
     .in('status', isAdmin ? ['approved', 'pending'] : ['approved'])
     .eq('season_id', season.id)
@@ -83,8 +84,6 @@ export const load = async ({ locals }: { locals: App.Locals }) => {
         /** Every approved Riot ID, so a player can be found by an alt or old name. */
         riotIds: (entry?.riot_ids ?? []) as string[],
         rank: row.current_rank ?? null,
-        /** Counts toward the roster's Immortal-peak total. */
-        immortalPeak: isImmortalPeak(row.peak_rank),
         value,
         isManual: row.manual_value_override != null || Number(row.manual_adjustment ?? 0) !== 0,
         isPending: row.status === 'pending',
