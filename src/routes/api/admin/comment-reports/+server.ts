@@ -67,13 +67,25 @@ export const GET: RequestHandler = async ({ locals, url }) => {
     .filter((c) => c.entity_type === 'season')
     .map((c) => c.entity_id)
 
-  const seasonCodeById = new Map<string, string>()
+  const entitySlugById = new Map<string, string>()
   if (seasonIds.length > 0) {
     const { data: seasonRows } = await supabaseAdmin
       .from('seasons')
       .select('id, code')
       .in('id', seasonIds)
-    for (const row of seasonRows ?? []) seasonCodeById.set(row.id, row.code)
+    for (const row of seasonRows ?? []) entitySlugById.set(row.id, row.code)
+  }
+
+  // Articles are addressed by slug.
+  const articleIds = (comments ?? [])
+    .filter((c) => c.entity_type === 'article')
+    .map((c) => c.entity_id)
+  if (articleIds.length > 0) {
+    const { data: articleRows } = await supabaseAdmin
+      .from('articles')
+      .select('id, slug')
+      .in('id', articleIds)
+    for (const row of articleRows ?? []) entitySlugById.set(row.id, row.slug)
   }
 
   return json({
@@ -97,8 +109,8 @@ export const GET: RequestHandler = async ({ locals, url }) => {
               created_at: comment.created_at,
               entity_type: comment.entity_type,
               entity_id: comment.entity_id,
-              /** Season code when the thread is on an event page. */
-              entity_slug: seasonCodeById.get(comment.entity_id) ?? null,
+              /** Season code for an event page, or slug for an article. */
+              entity_slug: entitySlugById.get(comment.entity_id) ?? null,
               author: {
                 id: comment.profile_id,
                 name: authorLabel(author),

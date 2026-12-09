@@ -5,15 +5,22 @@
  *
  * Block syntax (one per line):
  *   blank line   -> new paragraph
+ *   ## Heading   -> large heading
  *   ### Heading  -> small heading
  *   - item       -> bulleted list
  *   1. item      -> numbered list
  *   > text       -> highlighted note
  *   | a | b |    -> table row; a following |---|---| row makes the first row
  *                   the header, and | == Title | is a full-width group row
+ *   ![caption](https://…/image.png) -> image, caption optional
+ *   a YouTube / Twitch / Streamable link alone on a line -> embedded clip
+ *   ---          -> divider
  *
- * Inline syntax: **bold**, *italic*, [link text](https://..., /path or #anchor).
+ * Inline syntax: **bold**, *italic*, [link text](https://..., /path or #anchor),
+ * and a bare https:// address becomes a link.
  */
+
+import { parseClipUrl } from '$lib/media/clip-embed'
 
 export type InlineSegment =
   | { type: 'text'; text: string }
@@ -21,12 +28,18 @@ export type InlineSegment =
   | { type: 'italic'; text: string }
   | { type: 'link'; text: string; href: string; external: boolean }
 
+/** `## Heading` is 2, `### Heading` (or deeper) is 3. */
+export type HeadingLevel = 2 | 3
+
 export type ContentBlock =
   | { type: 'p'; lines: InlineSegment[][] }
-  | { type: 'h'; inline: InlineSegment[] }
+  | { type: 'h'; level: HeadingLevel; inline: InlineSegment[] }
   | { type: 'note'; lines: InlineSegment[][] }
   | { type: 'ul' | 'ol'; items: InlineSegment[][] }
   | { type: 'table'; columns: number; head: InlineSegment[][] | null; rows: TableRow[] }
+  | { type: 'image'; src: string; caption: InlineSegment[]; alt: string }
+  | { type: 'clip'; url: string }
+  | { type: 'divider' }
 
 /** A body row (every cell padded to the table's column count) or a full-width group label. */
 export type TableRow =
@@ -34,6 +47,7 @@ export type TableRow =
   | { type: 'group'; inline: InlineSegment[] }
 
 export const FORMAT_HELP = [
+  ['## Heading', 'large heading'],
   ['### Heading', 'small heading'],
   ['- item', 'bullet list'],
   ['1. item', 'numbered list'],
@@ -44,10 +58,17 @@ export const FORMAT_HELP = [
   ['**bold** / *italic*', 'emphasis'],
   ['[text](https://…)', 'link'],
   ['[text](#map-veto)', 'link to a rulebook section or ### heading (🔗 on the page copies it)'],
+  ['https://…', 'a bare address becomes a link'],
+  ['![caption](https://…/pic.png)', 'image on its own line (caption optional)'],
+  ['https://youtu.be/…', 'YouTube, Twitch or Streamable link alone on a line: embedded clip'],
+  ['---', 'divider'],
   ['blank line', 'new paragraph'],
 ] as const
 
-const INLINE = /\*\*(.+?)\*\*|\*(.+?)\*|\[([^\]]+)\]\(([^)\s]+)\)/g
+const INLINE = /\*\*(.+?)\*\*|\*(.+?)\*|\[([^\]]+)\]\(([^)\s]+)\)|(https?:\/\/[^\s<>()]+)/g
+
+/** Trailing punctuation that ends a sentence rather than a bare URL. */
+const URL_TRAILING = /[.,;:!?'"]+$/
 
 /** URL-safe slug: `4.2 Map Veto!` -> `4-2-map-veto`. */
 export function slugify(value: string, max = 80): string {
@@ -96,6 +117,15 @@ function safeHref(href: string): string | null {
   return /^(https?:\/\/|mailto:|\/|#)/i.test(href) ? href : null
 }
 
+/** Image sources: https anywhere, or a path on this site. Never data: or javascript:. */
+function safeImageSrc(src: string): string | null {
+  return /^(https:\/\/|\/(?!\/))/i.test(src) ? src : null
+}
+
+const IMAGE_LINE = /^!\[([^\]]*)\]\(([^)\s]+)\)$/
+const BARE_URL_LINE = /^https?:\/\/\S+$/
+const DIVIDER = /^(-{3,}|\*{3,}|_{3,})$/
+
 export function parseInline(source: string): InlineSegment[] {
   const out: InlineSegment[] = []
   let last = 0
@@ -104,7 +134,13 @@ export function parseInline(source: string): InlineSegment[] {
     if (index > last) out.push({ type: 'text', text: source.slice(last, index) })
     if (match[1] !== undefined) out.push({ type: 'bold', text: match[1] })
     else if (match[2] !== undefined) out.push({ type: 'italic', text: match[2] })
-    else {
+    else if (match[5] !== undefined) {
+      // A bare address: leave trailing sentence punctuation outside the link.
+      const href = match[5].replace(URL_TRAILING, '')
+      out.push({ type: 'link', text: href, href, external: true })
+      last = index + href.length
+      continue
+    } else {
       const href = safeHref(match[4])
       out.push(
         href
@@ -171,7 +207,7 @@ export function parseContent(body: string): ContentBlock[] {
       continue
     }
 
-    const heading = /^#{1,6}\s+(.*)$/.exec(line)
+    const heading = /^(#{1,6})\s+(.*)$/.exec(line)
     const bullet = /^[-*•]\s+(.*)$/.exec(line)
     const numbered = /^\d+[.)]\s+(.*)$/.exec(line)
     const note = /^>\s?(.*)$/.exec(line)
@@ -203,9 +239,31 @@ export function parseContent(body: string): ContentBlock[] {
     if (current?.type === 'table-draft') flush()
     const block = open.block as ContentBlock | null
 
+    const image = IMAGE_LINE.exec(line)
+    const imageSrc = image ? safeImageSrc(image[2]) : null
+    const clip = BARE_URL_LINE.test(line) && parseClipUrl(line) ? line : null
+
     if (heading) {
       flush()
-      blocks.push({ type: 'h', inline: parseInline(heading[1]) })
+      blocks.push({
+        type: 'h',
+        level: heading[1].length <= 2 ? 2 : 3,
+        inline: parseInline(heading[2]),
+      })
+    } else if (image && imageSrc) {
+      flush()
+      blocks.push({
+        type: 'image',
+        src: imageSrc,
+        caption: parseInline(image[1]),
+        alt: inlineText(parseInline(image[1])),
+      })
+    } else if (clip) {
+      flush()
+      blocks.push({ type: 'clip', url: clip })
+    } else if (DIVIDER.test(line)) {
+      flush()
+      blocks.push({ type: 'divider' })
     } else if (bullet || numbered) {
       const type = bullet ? 'ul' : 'ol'
       const item = parseInline((bullet ?? numbered)![1])
@@ -235,6 +293,7 @@ export function parseContent(body: string): ContentBlock[] {
 /** Plain text of a body, for search matching. */
 export function contentPlainText(body: string): string {
   return body
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     .replace(/^\s*\|?[\s|:-]*-{3,}[\s|:-]*$/gm, '')
     .replace(/==/g, '')

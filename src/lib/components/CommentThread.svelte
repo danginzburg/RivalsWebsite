@@ -285,6 +285,8 @@
           </a>
           {#if node.author.role === 'admin'}
             <span class="role-badge">Admin</span>
+          {:else if node.author.role === 'writer'}
+            <span class="role-badge">Writer</span>
           {/if}
         {:else}
           <span class="comment-author">Unknown</span>

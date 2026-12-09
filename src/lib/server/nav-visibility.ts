@@ -1,6 +1,7 @@
 import { error } from '@sveltejs/kit'
 import { supabaseAdmin } from '$lib/supabase/admin'
 import { loadPublishedContent } from '$lib/server/content/site-content'
+import { hasPublishedArticles } from '$lib/server/articles'
 import { isCalculatorOpen, loadSignupSeason } from '$lib/server/signups/season'
 
 export type NavVisibility = {
@@ -11,10 +12,18 @@ export type NavVisibility = {
   hasActivePickem: boolean
   rulebookPublished: boolean
   faqPublished: boolean
+  /** At least one article is published. */
+  articlesPublished: boolean
 }
 
 /** Pages that can drop out of the header. Everything else in the nav is always shown. */
-export type GatedNavPage = 'hall-of-fame' | 'team-balance' | 'rulebook' | 'faq' | 'signup'
+export type GatedNavPage =
+  | 'hall-of-fame'
+  | 'team-balance'
+  | 'rulebook'
+  | 'faq'
+  | 'signup'
+  | 'articles'
 
 /** The season state the header uses to decide which tabs to show. */
 export async function loadNavVisibility(): Promise<NavVisibility> {
@@ -31,7 +40,11 @@ export async function loadNavVisibility(): Promise<NavVisibility> {
 
   // A season can take signups while another event is active, in which case the
   // Signup tab stays visible even during an external event.
-  const [signupSeason, published] = await Promise.all([loadSignupSeason(), loadPublishedContent()])
+  const [signupSeason, published, articlesPublished] = await Promise.all([
+    loadSignupSeason(),
+    loadPublishedContent(),
+    hasPublishedArticles(),
+  ])
   const signupsOpen = Boolean(signupSeason)
   // The calculator builds rosters for the signup season, so it follows that
   // season's open time rather than which season is active.
@@ -54,6 +67,7 @@ export async function loadNavVisibility(): Promise<NavVisibility> {
     hasActivePickem,
     rulebookPublished: published.rulebook,
     faqPublished: published.faq,
+    articlesPublished,
   }
 }
 
@@ -71,6 +85,8 @@ export function isNavPageVisible(page: GatedNavPage, vis: NavVisibility): boolea
       return !external && vis.faqPublished
     case 'signup':
       return !external || vis.signupsOpen
+    case 'articles':
+      return vis.articlesPublished
   }
 }
 

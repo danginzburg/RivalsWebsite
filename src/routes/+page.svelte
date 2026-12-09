@@ -6,6 +6,7 @@
   import HomeHero from '$lib/components/home/HomeHero.svelte'
   import MatchCard from '$lib/components/MatchCard.svelte'
   import RecentActivity from '$lib/components/RecentActivity.svelte'
+  import LatestArticles from '$lib/components/articles/LatestArticles.svelte'
   import DiscordIcon from '$lib/components/icons/DiscordIcon.svelte'
   import { externalEvents } from '$lib/stores/external-events.svelte'
 
@@ -109,8 +110,11 @@
         {/if}
       </section>
 
-      <aside class="home-side">
+      <aside class="home-side" class:home-side-articles={data.latestArticles.length > 0}>
         <div class="home-side-fill">
+          {#if data.latestArticles.length > 0}
+            <LatestArticles articles={data.latestArticles} />
+          {/if}
           <RecentActivity comments={data.recentComments} fill />
         </div>
       </aside>

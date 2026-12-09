@@ -32,6 +32,19 @@ export async function requireAdmin(user: AuthUser | null) {
   return profile
 }
 
+/** Writers publish articles; admins can do everything a writer can. */
+export function canWrite(role: string | null | undefined) {
+  return role === 'writer' || role === 'admin'
+}
+
+export async function requireWriter(user: AuthUser | null) {
+  const profile = await requireProfile(user)
+  if (!canWrite(profile.role)) {
+    throw error(403, 'Writer privileges required')
+  }
+  return profile
+}
+
 export function isRestrictedRole(role: string | null | undefined) {
   return role === 'restricted' || role === 'banned'
 }

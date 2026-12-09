@@ -66,6 +66,9 @@
       // Event pages are addressed by code; without one there is nothing to link to.
       return comment.entity_slug ? resolve(`/events/${comment.entity_slug}`) : null
     }
+    if (comment.entity_type === 'article') {
+      return comment.entity_slug ? resolve(`/articles/${comment.entity_slug}`) : null
+    }
     return resolve(`/players/${comment.entity_id}`)
   }
 

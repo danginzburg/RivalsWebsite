@@ -20,6 +20,8 @@
     ClipboardList,
     Award,
     Search,
+    Newspaper,
+    PenLine,
   } from 'lucide-svelte'
   import DiscordIcon from '$lib/components/icons/DiscordIcon.svelte'
   import NotificationBell from '$lib/components/NotificationBell.svelte'
@@ -41,6 +43,7 @@
 
   const user = $derived($page.data.user)
   const isAdmin = $derived(user?.role === 'admin')
+  const isWriter = $derived(isAdmin || user?.role === 'writer')
   const hasActivePickem = $derived($page.data.hasActivePickem ?? false)
   // While an external event is the active season, hide the Rivals-only tabs
   // (Rulebook, FAQ, Signup) — that event hosts them elsewhere.
@@ -54,11 +57,14 @@
   // Rulebook and FAQ stay out of the nav until an admin publishes them.
   const rulebookPublished = $derived($page.data.rulebookPublished ?? false)
   const faqPublished = $derived($page.data.faqPublished ?? false)
+  // Articles appear once the first one is published.
+  const articlesPublished = $derived($page.data.articlesPublished ?? false)
   const unreadNotifications = $derived($page.data.unreadNotifications ?? 0)
   const adminQueue = $derived($page.data.adminQueue ?? [])
 
   type NavHref =
     | '/'
+    | '/articles'
     | '/matches'
     | '/events'
     | '/faq'
@@ -72,6 +78,7 @@
     | '/teams'
     | '/account'
     | '/admin'
+    | '/write'
 
   type NavItem = { href: NavHref; label: string; icon: typeof Trophy }
 
@@ -83,6 +90,9 @@
     { href: '/events', label: 'Events', icon: CalendarClock },
     { href: '/hall-of-fame', label: 'Hall of Fame', icon: Award },
     { href: '/stats', label: 'Stats', icon: BarChart3 },
+    ...(articlesPublished
+      ? [{ href: '/articles' as NavHref, label: 'Articles', icon: Newspaper }]
+      : []),
     ...(calculatorOpen
       ? [{ href: '/team-balance' as NavHref, label: 'Calculator', icon: Calculator }]
       : []),
@@ -103,6 +113,7 @@
   const utilityItems = $derived.by<NavItem[]>(() => {
     const items: NavItem[] = []
     if (user) items.push({ href: '/account', label: 'Account', icon: User })
+    if (isWriter) items.push({ href: '/write', label: 'Write', icon: PenLine })
     if (isAdmin) items.push({ href: '/admin', label: 'Admin', icon: UserCog })
     return items
   })
@@ -124,6 +135,8 @@
     if (href === '/matches') return path.startsWith('/matches')
     if (href === '/pickems') return path.startsWith('/pickems')
     if (href === '/events') return path.startsWith('/events')
+    if (href === '/articles') return path.startsWith('/articles')
+    if (href === '/write') return path.startsWith('/write')
     return path === href
   }
 

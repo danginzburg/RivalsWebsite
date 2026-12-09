@@ -26,7 +26,12 @@ export function renameForType(name: string, type: string) {
  * Return a smaller copy of `file`, or `file` itself when it can't be improved
  * (SVG and GIF are left alone; so is anything the browser can't decode).
  */
-export async function shrinkLogo(file: File): Promise<File> {
+export function shrinkLogo(file: File): Promise<File> {
+  return shrinkImage(file, LOGO_MAX_DIMENSION, 0.9)
+}
+
+/** The same, for any image: at most `max` px on the long side, as WebP. */
+export async function shrinkImage(file: File, max: number, quality = 0.85): Promise<File> {
   if (
     !file.type.startsWith('image/') ||
     file.type === 'image/svg+xml' ||
@@ -43,7 +48,7 @@ export async function shrinkLogo(file: File): Promise<File> {
   }
 
   try {
-    const { width, height } = fitWithin(bitmap.width, bitmap.height)
+    const { width, height } = fitWithin(bitmap.width, bitmap.height, max)
     const canvas = document.createElement('canvas')
     canvas.width = width
     canvas.height = height
@@ -54,7 +59,7 @@ export async function shrinkLogo(file: File): Promise<File> {
 
     // Browsers without WebP encoding hand back a PNG, which is still small at 256px.
     const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, 'image/webp', 0.9)
+      canvas.toBlob(resolve, 'image/webp', quality)
     )
     if (!blob || blob.size >= file.size) return file
     return new File([blob], renameForType(file.name, blob.type), { type: blob.type })

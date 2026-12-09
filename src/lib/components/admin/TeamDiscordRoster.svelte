@@ -24,7 +24,7 @@
   }
   type Info = {
     announced: boolean
-    seasonActive: boolean
+    seasonOpen: boolean
     channels: { creation: boolean; updates: boolean }
     current: Array<{ name: string; role: Role }>
     pending: Change[]
@@ -132,9 +132,9 @@
     <p class="text-xs" style="color: var(--bad-text, #f87171);">{loadError}</p>
   {:else if !info}
     <p class="text-xs" style="color: rgba(255,255,255,0.5);">Loading…</p>
-  {:else if !info.seasonActive}
+  {:else if !info.seasonOpen}
     <p class="text-xs" style="color: rgba(255,255,255,0.55);">
-      Only teams in the active season post to Discord.
+      Only teams in the active or upcoming season post to Discord.
     </p>
   {:else}
     {#if !info.channels.creation || (info.announced && !info.channels.updates)}

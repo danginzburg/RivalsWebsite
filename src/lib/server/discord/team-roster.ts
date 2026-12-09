@@ -3,6 +3,7 @@ import { getTeamLogoUrl } from '$lib/server/teams/logo'
 import { siteUrl, webhookOptions, webhookUrlFor } from './config'
 import { teamRosterPayload, teamUpdatePayload, type RosterTeam } from './embeds'
 import { deletePost, upsertPost, type UpsertResult } from './posts'
+import { seasonTakesTeamPosts, type SeasonOpenFields } from './season-open'
 import {
   diffRosters,
   displayName,
@@ -42,7 +43,12 @@ type AnnouncementRow = {
 export type RosterState = {
   teamId: string
   team: RosterTeam
-  seasonActive: boolean
+  /**
+   * The team's season can still take roster posts: it is the active season, or
+   * the upcoming one (rosters are announced before the season starts, while it
+   * is still the signup season or before its start date).
+   */
+  seasonOpen: boolean
   current: RosterEntry[]
   rows: AnnouncementRow[]
   /** What publishing now would announce; empty when nothing changed. */
@@ -60,7 +66,7 @@ export class RosterPublishError extends Error {
   }
 }
 
-type SeasonRel = { name: string | null; is_active: boolean | null }
+type SeasonRel = SeasonOpenFields & { name: string | null }
 const one = <T>(rel: T | T[] | null | undefined): T | null =>
   Array.isArray(rel) ? (rel[0] ?? null) : (rel ?? null)
 
@@ -107,7 +113,9 @@ async function loadRows(teamId: string): Promise<AnnouncementRow[]> {
 export async function loadRosterState(teamId: string): Promise<RosterState> {
   const { data: team, error } = await supabaseAdmin
     .from('teams')
-    .select('id, name, tag, logo_path, season:seasons!teams_season_id_fkey (name, is_active)')
+    .select(
+      'id, name, tag, logo_path, season:seasons!teams_season_id_fkey (name, is_active, signups_open, starts_on)'
+    )
     .eq('id', teamId)
     .maybeSingle()
   if (error) throw new RosterPublishError('Failed to load the team', 500)
@@ -125,7 +133,7 @@ export async function loadRosterState(teamId: string): Promise<RosterState> {
       seasonName: season?.name ?? null,
       teamUrl: `${siteUrl()}/teams/${teamId}`,
     },
-    seasonActive: Boolean(season?.is_active),
+    seasonOpen: seasonTakesTeamPosts(season),
     current,
     rows,
     pending: last ? diffRosters(last.roster, current) : [],
@@ -150,8 +158,8 @@ function channelUrls() {
 
 /** Refuse anything that would post nowhere or to the wrong season. */
 function assertCanPost(state: RosterState) {
-  if (!state.seasonActive) {
-    throw new RosterPublishError('Only teams in the active season post to Discord', 409)
+  if (!state.seasonOpen) {
+    throw new RosterPublishError('Only teams in the active or upcoming season post to Discord', 409)
   }
   const { creation, updates } = channelUrls()
   if (!creation) throw new RosterPublishError('WEBHOOK_TEAM_CREATION is not set', 503)
@@ -352,7 +360,7 @@ export async function rosterPreview(teamId: string) {
   ]
   return {
     announced: state.announced,
-    seasonActive: state.seasonActive,
+    seasonOpen: state.seasonOpen,
     channels: { creation: Boolean(creation), updates: Boolean(updates) },
     current: state.current,
     pending: state.pending,

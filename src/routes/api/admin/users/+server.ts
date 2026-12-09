@@ -31,7 +31,7 @@ export const PATCH: RequestHandler = async ({ locals, request }) => {
   }
 
   if (newRole) {
-    const validRoles = ['user', 'admin', 'restricted', 'banned']
+    const validRoles = ['user', 'writer', 'admin', 'restricted', 'banned']
     if (!validRoles.includes(newRole)) {
       throw error(400, 'Invalid role')
     }

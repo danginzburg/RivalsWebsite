@@ -18,8 +18,8 @@ export type PageMeta = {
   description?: string | null
   /** Absolute URL or site path; the layout makes it absolute. */
   image?: string | null
-  /** 'profile' for players, 'website' otherwise. */
-  type?: 'website' | 'profile'
+  /** 'profile' for players, 'article' for articles, 'website' otherwise. */
+  type?: 'website' | 'profile' | 'article'
   /** The image is a 1200×630 card meant to show full width, not a small thumbnail. */
   largeImage?: boolean
 }

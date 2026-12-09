@@ -18,6 +18,7 @@ import {
   webhookUrlFor,
   type DiscordChannel,
 } from './config'
+import { seasonTakesTeamPosts, type SeasonOpenFields } from './season-open'
 import {
   adminAlertPayload,
   matchCancelledPayload,
@@ -515,13 +516,16 @@ export async function postTeamLogo(teamId: string, mode: UpsertMode = 'upsert') 
   const { data: team } = await supabaseAdmin
     .from('teams')
     .select(
-      'id, name, tag, logo_path, approval_status, season:seasons!teams_season_id_fkey (id, name, code, is_active)'
+      'id, name, tag, logo_path, approval_status, season:seasons!teams_season_id_fkey (id, name, code, is_active, signups_open, starts_on)'
     )
     .eq('id', teamId)
     .maybeSingle()
   if (!team || team.approval_status !== 'approved') return
-  const season = one(team.season as SeasonRel | SeasonRel[] | null)
-  if (!season?.is_active) return
+  const season = one(
+    team.season as (SeasonRel & SeasonOpenFields) | (SeasonRel & SeasonOpenFields)[] | null
+  )
+  // Teams are approved before the season starts, so the upcoming season counts.
+  if (!season || !seasonTakesTeamPosts(season)) return
   const origin = siteUrl()
   await post(
     'team_logos',

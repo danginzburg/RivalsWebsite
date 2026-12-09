@@ -1,6 +1,7 @@
 <script lang="ts">
   import { parseContent, type InlineSegment } from '$lib/content/format'
   import { Link, Check } from 'lucide-svelte'
+  import ClipPlayer from '$lib/components/ClipPlayer.svelte'
 
   /**
    * `headingIds` (from claimHeadingIds) gives each `### heading` an id, so
@@ -62,7 +63,12 @@
   {#each blocks as block, i (i)}
     {#if block.type === 'h'}
       {@const id = blockIds[i]}
-      <h4 class="cb-heading" {id}>
+      <svelte:element
+        this={block.level === 2 ? 'h3' : 'h4'}
+        class="cb-heading"
+        class:cb-heading-lg={block.level === 2}
+        {id}
+      >
         {@render inline(block.inline)}
         {#if id}
           <button
@@ -76,7 +82,22 @@
             {#if copiedId === id}<Check size={14} />{:else}<Link size={14} />{/if}
           </button>
         {/if}
-      </h4>
+      </svelte:element>
+    {:else if block.type === 'image'}
+      <figure class="cb-figure">
+        <!-- Author-supplied image; opens full size. -->
+        <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
+        <a href={block.src} target="_blank" rel="noopener noreferrer" class="cb-figure-link">
+          <img src={block.src} alt={block.alt} loading="lazy" decoding="async" />
+        </a>
+        {#if block.caption.length > 0}
+          <figcaption>{@render inline(block.caption)}</figcaption>
+        {/if}
+      </figure>
+    {:else if block.type === 'clip'}
+      <div class="cb-clip"><ClipPlayer url={block.url} title="Embedded clip" /></div>
+    {:else if block.type === 'divider'}
+      <hr class="cb-divider" />
     {:else if block.type === 'ul' || block.type === 'ol'}
       <svelte:element this={block.type} class="cb-list cb-{block.type}">
         {#each block.items as item, j (j)}

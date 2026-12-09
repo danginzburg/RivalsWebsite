@@ -1,6 +1,6 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
-  import { MessageSquare, CalendarClock, Swords, User } from 'lucide-svelte'
+  import { MessageSquare, CalendarClock, Newspaper, Swords, User } from 'lucide-svelte'
   import type { RecentComment } from '$lib/server/comments/recent'
 
   interface Props {
@@ -11,7 +11,7 @@
 
   let { comments = [], fill = false }: Props = $props()
 
-  const ENTITY_ICONS = { match: Swords, player: User, season: CalendarClock }
+  const ENTITY_ICONS = { match: Swords, player: User, season: CalendarClock, article: Newspaper }
 
   /** Threads live on different routes, so the link is rebuilt from the entity type. */
   function threadHref(comment: RecentComment) {
@@ -22,6 +22,8 @@
         return resolve(`/players/${comment.entityRef}`)
       case 'season':
         return resolve(`/events/${comment.entityRef}`)
+      case 'article':
+        return resolve(`/articles/${comment.entityRef}`)
     }
   }
 
@@ -62,7 +64,9 @@
   </div>
 
   {#if comments.length === 0}
-    <p class="activity-empty">No comments yet. Start a thread on a match or player page.</p>
+    <p class="activity-empty">
+      No comments yet. Start a thread on a match, player or article page.
+    </p>
   {:else}
     <ul class="activity-list">
       {#each comments as comment (comment.id)}

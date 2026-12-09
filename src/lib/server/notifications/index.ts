@@ -276,5 +276,15 @@ export async function buildCommentLink(
     return code ? `/events/${code}${anchor}` : null
   }
 
+  if (entityType === 'article') {
+    const { data } = await supabaseAdmin
+      .from('articles')
+      .select('slug')
+      .eq('id', entityId)
+      .maybeSingle()
+    const slug = (data as { slug: string } | null)?.slug
+    return slug ? `/articles/${slug}${anchor}` : null
+  }
+
   return null
 }
