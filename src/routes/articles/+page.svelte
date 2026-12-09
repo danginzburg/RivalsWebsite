@@ -26,11 +26,7 @@
 
 <PageContainer>
   <div class="py-6">
-    <PageHeading
-      title="Articles"
-      subtitle="News, recaps and features from the league."
-      icon={Newspaper}
-    >
+    <PageHeading title="Articles" subtitle="News, recaps and features from the league.">
       {#snippet actions()}
         {#if canWrite}
           <a href={resolve('/write')} class="ar-write"><PenLine size={14} /> Write</a>

@@ -5,7 +5,6 @@
   import PageContainer from '$lib/components/PageContainer.svelte'
   import HomeHero from '$lib/components/home/HomeHero.svelte'
   import MatchCard from '$lib/components/MatchCard.svelte'
-  import RecentActivity from '$lib/components/RecentActivity.svelte'
   import LatestArticles from '$lib/components/articles/LatestArticles.svelte'
   import DiscordIcon from '$lib/components/icons/DiscordIcon.svelte'
   import { externalEvents } from '$lib/stores/external-events.svelte'
@@ -79,7 +78,7 @@
       {now}
     />
 
-    <div class="home-grid">
+    <div class="home-grid" class:home-grid-solo={data.latestArticles.length === 0}>
       <section class="home-section home-schedule">
         <header class="section-head">
           <h2>{upNext.length > 0 ? 'Up next' : 'Latest results'}</h2>
@@ -110,14 +109,14 @@
         {/if}
       </section>
 
-      <aside class="home-side" class:home-side-articles={data.latestArticles.length > 0}>
-        <div class="home-side-fill">
-          {#if data.latestArticles.length > 0}
-            <LatestArticles articles={data.latestArticles} />
-          {/if}
-          <RecentActivity comments={data.recentComments} fill />
-        </div>
-      </aside>
+      <!-- Recent Discussion lives on /matches; the home sidebar is for articles. -->
+      {#if data.latestArticles.length > 0}
+        <aside class="home-side">
+          <div class="home-side-fill">
+            <LatestArticles articles={data.latestArticles} fill />
+          </div>
+        </aside>
+      {/if}
     </div>
 
     <section class="discord-band">
