@@ -1,6 +1,6 @@
 -- Articles: posts written on the site by profiles with role 'writer' (or admins).
--- Shown at /articles and /articles/<slug>, and the newest few in the home-page
--- sidebar above Recent Discussion. The body uses the same light formatting as
+-- Shown at /articles and /articles/<slug>, and the newest in the home-page
+-- sidebar. The body uses the same light formatting as
 -- the rulebook and FAQ (src/lib/content/format.ts), parsed on render, never
 -- injected as HTML.
 --
@@ -50,9 +50,21 @@ values
 on conflict (id) do nothing;
 
 -- Every article gets a discussion thread.
+--
+-- Swapping the constraint needs an exclusive lock on comments, which waits
+-- behind any open transaction touching the table. Fail fast instead of
+-- queueing forever (and blocking every comment read behind us); just re-run.
+-- NOT VALID keeps that lock brief: existing rows are checked afterwards by
+-- VALIDATE, which does not block reads or writes.
+set lock_timeout = '10s';
+
 alter table public.comments
   drop constraint if exists comments_entity_type_check;
 
 alter table public.comments
   add constraint comments_entity_type_check
-  check (entity_type in ('match', 'player', 'season', 'article'));
+  check (entity_type in ('match', 'player', 'season', 'article')) not valid;
+
+alter table public.comments validate constraint comments_entity_type_check;
+
+reset lock_timeout;

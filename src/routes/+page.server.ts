@@ -3,7 +3,6 @@ import { getTeamLogoUrl } from '$lib/server/teams/logo'
 import type { MatchStreamRow } from '$lib/server/db-rows'
 import { isUnreachableError } from '$lib/server/supabase/unreachable'
 import { getSeasonStandingsRanks } from '$lib/server/leaderboard/ranks'
-import { loadRecentComments } from '$lib/server/comments/recent'
 import { loadPublishedArticles } from '$lib/server/articles'
 import { loadSignupSeason } from '$lib/server/signups/season'
 import { getSeasonLogoUrl } from '$lib/server/seasons/logo'
@@ -22,8 +21,8 @@ const MATCH_COLUMNS = `
   team_b:teams!matches_team_b_id_fkey (id, name, tag, logo_path)
 `
 
-/** How many articles the sidebar shows above Recent Discussion. */
-const SIDEBAR_ARTICLES = 3
+/** How many articles the home sidebar lists; more scroll inside it. */
+const SIDEBAR_ARTICLES = 8
 
 /** How many upcoming matches the "Up next" strip shows. */
 const UPCOMING_LIMIT = 5
@@ -65,7 +64,6 @@ export const load = async () => {
   const [
     { data: season, error: seasonError },
     signupSeason,
-    recentComments,
     { data: externalSeasons },
     latestArticles,
   ] = await Promise.all([
@@ -75,7 +73,6 @@ export const load = async () => {
       .eq('is_active', true)
       .maybeSingle(),
     loadSignupSeason(),
-    loadRecentComments(12),
     supabaseAdmin.from('seasons').select('id').eq('kind', 'external'),
     loadPublishedArticles(SIDEBAR_ARTICLES),
   ])
@@ -236,7 +233,6 @@ export const load = async () => {
       players: playersRes.count ?? 0,
       matchesPlayed: playedRes.count ?? 0,
     },
-    recentComments,
     latestArticles,
     unreachable,
   }

@@ -5,6 +5,20 @@
   overflow: hidden;
 }
 
+.latest-fill {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.latest-fill .latest-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+
 .latest-head {
   display: flex;
   align-items: center;

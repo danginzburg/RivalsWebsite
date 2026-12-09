@@ -4,11 +4,12 @@
   import type { ArticleSummary } from '$lib/content/articles'
   import { articleDate } from './format-date'
 
-  let { articles }: { articles: ArticleSummary[] } = $props()
+  /** `fill`: stretch to the parent's height and scroll the list inside it. */
+  let { articles, fill = false }: { articles: ArticleSummary[]; fill?: boolean } = $props()
 </script>
 
-<!-- Sits above Recent Discussion in the home sidebar; same panel look. -->
-<section class="latest">
+<!-- The home sidebar; same panel look as Recent Discussion on /matches. -->
+<section class="latest" class:latest-fill={fill}>
   <div class="latest-head">
     <Newspaper size={16} />
     <h2 class="latest-title">Articles</h2>
