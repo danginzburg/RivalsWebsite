@@ -826,7 +826,9 @@ th.col-num {
 .guide-links {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: 0.625rem 0.5rem;
+  /* Clear space above, so the buttons don't sit on the cards. */
+  margin-top: 0.75rem;
   padding: 0 1.5rem 1.25rem;
 }
 
@@ -856,6 +858,7 @@ th.col-num {
 
 @media (max-width: 640px) {
   .guide-links {
-    padding: 0 1rem 1rem;
+    margin-top: 0.5rem;
+    padding: 0 1rem 1.25rem;
   }
 }

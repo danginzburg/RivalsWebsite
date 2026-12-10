@@ -256,7 +256,7 @@
                   {/if}
                   {#if guide.calculatorOpensAt}
                     <div>
-                      <dt>Team calculator opens, ratings lock</dt>
+                      <dt>Team calculator opens, ratings released</dt>
                       <dd>
                         {#if guide.calculatorOpen}
                           <a href={resolve('/team-balance')}>Open now</a>
