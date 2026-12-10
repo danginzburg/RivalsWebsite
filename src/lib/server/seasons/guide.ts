@@ -13,7 +13,7 @@ import {
 export type SeasonGuide = {
   /** This season is the one taking signups. */
   signupsOpen: boolean
-  /** When the team calculator opens and ratings lock; null when not set. */
+  /** When the team calculator opens and ratings are released; null when not set. */
   calculatorOpensAt: string | null
   calculatorOpen: boolean
   approvedPlayers: number
