@@ -3,6 +3,15 @@ import { readSessionCookie, renewSessionCookieIfStale } from '$lib/server/auth/s
 import { supabaseAdmin } from '$lib/supabase/admin'
 import { profileRoleCache } from '$lib/server/cache'
 import { enforceLocalRateLimit } from '$lib/server/rate-limit'
+import {
+  TIME_ZONE_COOKIE,
+  installRequestTimeZone,
+  requestTimeZone,
+  withTimeZone,
+} from '$lib/server/time-zone'
+
+// Dates render in each reader's time zone (src/lib/server/time-zone.ts).
+installRequestTimeZone()
 
 // Routes that require hard redirect to login (add paths here)
 // Note: Pages with graceful "Login to Continue" UI don't need to be listed here
@@ -127,7 +136,11 @@ export const handle: Handle = async ({ event, resolve }) => {
     }
   }
 
-  const response = await resolve(event)
+  // A page the CDN may share between readers renders in league time; any
+  // other page renders in the reader's own zone, as the browser will.
+  const sharedCache = event.request.method === 'GET' && !session && isCacheablePage(pathname)
+  const timeZone = requestTimeZone(event.cookies.get(TIME_ZONE_COOKIE), sharedCache)
+  const response = await withTimeZone(timeZone, () => resolve(event))
 
   // Public, signed-out page reads can be served from cache briefly.
   // Signed-in responses vary per user, so they stay uncacheable.

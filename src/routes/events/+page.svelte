@@ -25,16 +25,18 @@
 
   function formatRange(startsOn: string | null, endsOn: string | null) {
     if (!startsOn && !endsOn) return 'Dates TBD'
-    const date = (d: string) => new Date(`${d}T00:00:00`)
+    // Calendar days, read and shown as UTC so no time zone can shift them a day.
+    const date = (d: string) => new Date(`${d}T00:00:00Z`)
     const fmt = (d: string, withYear = true) =>
       date(d).toLocaleDateString(undefined, {
         month: 'short',
         day: 'numeric',
         ...(withYear ? { year: 'numeric' } : {}),
+        timeZone: 'UTC',
       })
     if (startsOn && endsOn) {
       // Drop the first year when both ends share one: "Mar 28 – Jul 5, 2026".
-      const sameYear = date(startsOn).getFullYear() === date(endsOn).getFullYear()
+      const sameYear = date(startsOn).getUTCFullYear() === date(endsOn).getUTCFullYear()
       return `${fmt(startsOn, !sameYear)} – ${fmt(endsOn)}`
     }
     return startsOn ? `From ${fmt(startsOn)}` : `Until ${fmt(endsOn!)}`
