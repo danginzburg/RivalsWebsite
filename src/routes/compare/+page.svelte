@@ -19,6 +19,7 @@
   } from '$lib/server/compare/compute'
   import type { CompareEntity, StatsRow } from './+page.server'
   import type { Finish, PlayerHonors } from '$lib/server/compare/honors'
+  import type { CompareSuggestions } from '$lib/server/compare/suggestions'
   import { ordinal } from '$lib/format/ordinal'
 
   let { data } = $props()
@@ -28,6 +29,11 @@
   const ready = $derived(entities.length >= 2)
   /** Room for one more: the table shows an empty "+" column. */
   const canAdd = $derived(entities.length < MAX_COMPARE)
+
+  /** Starting points while fewer than two are picked; null once comparing. */
+  const suggestions = $derived((data.suggestions ?? null) as CompareSuggestions | null)
+  const pickedIds = $derived(new Set(entities.map((e) => e.id)))
+  const openPicks = $derived((suggestions?.picks ?? []).filter((p) => !pickedIds.has(p.id)))
 
   // Keep the search tray in step with what this page shows, so "Add" from
   // search extends this comparison instead of starting over.
@@ -519,7 +525,25 @@
   <!-- As wide as the cards, so the title sits above the first card's left edge. -->
   <div class="compare-page">
     <header class="compare-head">
-      <h1 class="compare-title">{kind === 'teams' ? 'Compare teams' : 'Compare players'}</h1>
+      <div class="compare-head-row">
+        <h1 class="compare-title">{kind === 'teams' ? 'Compare teams' : 'Compare players'}</h1>
+        <nav class="kind-switch" aria-label="Compare players or teams">
+          <!-- eslint-disable svelte/no-navigation-without-resolve -- built on resolve() -->
+          <a
+            href={`${resolve('/compare')}?type=players`}
+            class="kind-tab"
+            class:kind-tab-active={kind === 'players'}
+            aria-current={kind === 'players' ? 'page' : undefined}>Players</a
+          >
+          <a
+            href={`${resolve('/compare')}?type=teams`}
+            class="kind-tab"
+            class:kind-tab-active={kind === 'teams'}
+            aria-current={kind === 'teams' ? 'page' : undefined}>Teams</a
+          >
+          <!-- eslint-enable svelte/no-navigation-without-resolve -->
+        </nav>
+      </div>
       <p class="compare-sub">
         {ready
           ? `${entities.length} ${kind} side by side`
@@ -538,9 +562,61 @@
             </div>
           {/if}
           <div class="empty-picked">{@render addSlot()}</div>
-          <p>
-            Use <strong>+</strong> above to add {kind === 'teams' ? 'teams' : 'players'} (up to
-            {MAX_COMPARE}), or press <strong>+</strong> next to results in search (<kbd>Ctrl K</kbd
+          <p class="empty-lede">
+            {kind === 'teams'
+              ? 'See records, team stats, map pools and head-to-head series side by side.'
+              : 'See stats, finishes and titles side by side, plus how each pair fared against each other and as teammates.'}
+          </p>
+
+          <!-- eslint-disable svelte/no-navigation-without-resolve -- hrefFor builds on resolve() -->
+          {#if suggestions && suggestions.matchups.length > 0 && entities.length === 0}
+            <div class="sugg">
+              <h2 class="sugg-title">Try one</h2>
+              <div class="sugg-matchups">
+                {#each suggestions.matchups as m (m.ids.join())}
+                  <a class="sugg-matchup" href={hrefFor(m.ids)}>
+                    <span class="sugg-label">{m.label}</span>
+                    <span class="sugg-names">{m.names.join(' vs ')}</span>
+                  </a>
+                {/each}
+              </div>
+            </div>
+          {/if}
+
+          {#if suggestions?.picksLabel && openPicks.length > 0 && canAdd}
+            <div class="sugg">
+              <h2 class="sugg-title">{suggestions.picksLabel}</h2>
+              <div class="sugg-chips">
+                {#each openPicks as p (p.id)}
+                  <a
+                    class="sugg-chip"
+                    href={hrefFor([...entities.map((e) => e.id), p.id])}
+                    data-sveltekit-noscroll
+                    title={`Add ${p.name}`}
+                  >
+                    {#if p.imageUrl && !brokenImages[p.imageUrl]}
+                      <img
+                        class="thumb thumb-sm thumb-round"
+                        src={p.imageUrl}
+                        alt=""
+                        use:fallbackOnError={p.imageUrl}
+                      />
+                    {:else}
+                      <span class="thumb thumb-sm thumb-round thumb-blank">{initials(p.name)}</span>
+                    {/if}
+                    <span class="sugg-chip-name">{p.name}</span>
+                    {#if p.note}<span class="sugg-chip-note">{p.note}</span>{/if}
+                  </a>
+                {/each}
+              </div>
+            </div>
+          {/if}
+          <!-- eslint-enable svelte/no-navigation-without-resolve -->
+
+          <p class="empty-hint">
+            Use <strong>+</strong> to add any {kind === 'teams' ? 'team' : 'player'} (up to
+            {MAX_COMPARE}), or press <strong>+</strong> next to a result in search (<kbd
+              >Ctrl&nbsp;K</kbd
             >).
           </p>
         </section>

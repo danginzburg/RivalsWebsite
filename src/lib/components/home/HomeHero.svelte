@@ -1,6 +1,15 @@
 <script lang="ts">
   import { resolve } from '$app/paths'
-  import { ArrowRight, Radio, Target, Trophy, ClipboardList, BookOpen } from 'lucide-svelte'
+  import {
+    ArrowRight,
+    Radio,
+    Target,
+    Trophy,
+    ClipboardList,
+    BookOpen,
+    Calculator,
+    HelpCircle,
+  } from 'lucide-svelte'
   import DiscordIcon from '$lib/components/icons/DiscordIcon.svelte'
   import TeamSeed from '$lib/components/TeamSeed.svelte'
   import tcRivalsLogo from '$lib/assets/img/tcrivals.png'
@@ -41,6 +50,9 @@
     signupsOpen: boolean
     /** The signup hero links to the rulebook only once it's published. */
     rulebookPublished: boolean
+    faqPublished: boolean
+    /** The team calculator is open: the signup hero turns into the season-info hero. */
+    calculatorOpen: boolean
     hasActivePickem: boolean
     liveMatch: HeroMatch | null
     nextMatch: HeroMatch | null
@@ -57,6 +69,8 @@
     upcomingSignup,
     signupsOpen,
     rulebookPublished,
+    faqPublished,
+    calculatorOpen,
     hasActivePickem,
     liveMatch,
     nextMatch,
@@ -194,6 +208,8 @@
         {#if mode === 'live'}
           {liveMatch?.team_a?.name ?? 'TBD'} <span class="title-vs">vs</span>
           {liveMatch?.team_b?.name ?? 'TBD'}
+        {:else if mode === 'signups' && calculatorOpen}
+          {nextSeasonSignups?.name} info is out
         {:else if mode === 'signups'}
           {nextSeasonSignups?.name} signups are open
         {:else if mode === 'season'}
@@ -206,6 +222,8 @@
       <p class="hero-lede">
         {#if mode === 'live'}
           A match is underway right now. Catch it live on stream.
+        {:else if mode === 'signups' && calculatorOpen}
+          Read the rules, check the FAQ, and build a starting five that fits the cap.
         {:else if mode === 'signups'}
           Get on the list for the next season before rosters are built.
         {:else if mode === 'season'}
@@ -225,6 +243,16 @@
           <a href={resolve(`/matches/${liveMatch.id}`)} class="btn btn-ghost">
             Match page <ArrowRight size={16} />
           </a>
+        {:else if mode === 'signups' && calculatorOpen}
+          <a href={resolve('/team-balance')} class="btn btn-primary">
+            <Calculator size={17} /> Team calculator
+          </a>
+          {#if rulebookPublished}
+            <a href={resolve('/rulebook')} class="btn btn-ghost"><BookOpen size={16} /> Rulebook</a>
+          {/if}
+          {#if faqPublished}
+            <a href={resolve('/faq')} class="btn btn-ghost"><HelpCircle size={16} /> FAQ</a>
+          {/if}
         {:else if mode === 'signups'}
           <a href={resolve('/signup')} class="btn btn-primary">
             <ClipboardList size={17} /> Sign up
@@ -261,7 +289,7 @@
             <Target size={14} /> Pick'ems are open
           </a>
         {/if}
-        {#if signupsOpen && mode !== 'signups'}
+        {#if signupsOpen && (mode !== 'signups' || calculatorOpen)}
           <a href={resolve('/signup')} class="chip">
             <ClipboardList size={14} /> Signups open
           </a>

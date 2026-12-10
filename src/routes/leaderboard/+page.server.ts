@@ -52,7 +52,8 @@ export const load = async ({ locals }: { locals: App.Locals }) => {
   // be served from a shared cache.
   const standings = await loadCurrentStandings()
 
-  const myTeam = await loadMyTeam(locals.user?.sub)
+  // A past season's final table has no "your team": memberships carry across seasons.
+  const myTeam = standings.archived ? null : await loadMyTeam(locals.user?.sub)
 
   // The generated standings card (/og/leaderboard.png). The `v` changes with
   // the table, so Discord fetches a fresh image.
@@ -74,6 +75,7 @@ export const load = async ({ locals }: { locals: App.Locals }) => {
     season: standings.season,
     zones: standings.zones,
     bracket: standings.bracket,
+    archived: standings.archived,
     myTeam,
     viewer: { isAdmin: locals.user?.role === 'admin' },
   }

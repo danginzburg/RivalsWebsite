@@ -96,7 +96,10 @@
   }
 
   const initialQ = $derived(String(data.initialQ ?? ''))
-  const initialMinGames = $derived(Number(data.initialMinGames ?? 0) || 0)
+  /** The minimum the link asked for; null means use `defaultMinGames`. */
+  const initialMinGames = $derived(
+    data.initialMinGames == null ? null : Number(data.initialMinGames) || 0
+  )
   const initialSort = $derived(String(data.initialSort ?? 'acs'))
   const initialDir = $derived((data.initialDir ?? 'desc') as 'asc' | 'desc')
   const initialRankSort = $derived(Boolean(data.initialRankSort))
@@ -125,7 +128,7 @@
 
   $effect(() => {
     search = initialQ
-    minGames = Math.max(0, Math.trunc(initialMinGames))
+    minGames = Math.max(0, Math.trunc(initialMinGames ?? defaultMinGames))
     sortKey = initialSort
     sortDir = initialDir
     rankSort = initialRankSort
@@ -150,7 +153,7 @@
     else params.delete('q')
 
     const mg = Math.max(0, Math.trunc(minGames))
-    if (mg > 0) params.set('minGames', String(mg))
+    if (mg !== defaultMinGames) params.set('minGames', String(mg))
     else params.delete('minGames')
 
     if (sortKey) params.set('sort', sortKey)
@@ -204,8 +207,9 @@
     if (nextBatch) params.set('batchId', nextBatch)
     const q = search.trim()
     if (q) params.set('q', q)
+    // The default differs by table, so only a minimum the visitor chose carries over.
     const mg = Math.max(0, Math.trunc(minGames))
-    if (mg > 0) params.set('minGames', String(mg))
+    if (mg !== defaultMinGames) params.set('minGames', String(mg))
     if (sortKey) params.set('sort', sortKey)
     if (sortDir) params.set('dir', sortDir)
     if (rankSort) params.set('rankSort', '1')
@@ -363,6 +367,15 @@
     }
     return max
   })
+
+  /**
+   * Out of the box the table hides players with only a handful of games, whose
+   * one good map would top every column: a fifth of the most games anyone
+   * played in this table, between 1 and 10. Tiny tables show everyone.
+   */
+  const defaultMinGames = $derived(
+    maxGames < 5 ? 0 : Math.min(10, Math.max(1, Math.round(maxGames / 5)))
+  )
 
   $effect(() => {
     if (minGames > maxGames) minGames = maxGames
@@ -563,7 +576,34 @@
               minGames = Number((e.currentTarget as HTMLInputElement).value)
             }}
           />
-          <span class="min-games-value">{Math.max(0, Math.trunc(minGames))}</span>
+          <input
+            type="number"
+            inputmode="numeric"
+            min="0"
+            max={maxGames}
+            step="1"
+            value={String(Math.max(0, Math.trunc(minGames)))}
+            disabled={maxGames <= 0}
+            class="min-games-value"
+            aria-label="Min games"
+            oninput={(e) => {
+              const el = e.currentTarget as HTMLInputElement
+              if (el.value === '') return
+              const n = Math.trunc(Number(el.value))
+              if (!Number.isFinite(n)) return
+              const clamped = Math.min(Math.max(0, n), maxGames)
+              minGames = clamped
+              if (clamped !== n) el.value = String(clamped)
+            }}
+            onblur={(e) => {
+              ;(e.currentTarget as HTMLInputElement).value = String(
+                Math.max(0, Math.trunc(minGames))
+              )
+            }}
+            onkeydown={(e) => {
+              if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur()
+            }}
+          />
         </div>
 
         <div class="toolbar-end">

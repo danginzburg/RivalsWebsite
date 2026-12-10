@@ -13,8 +13,8 @@ export const TEAM_MIN_TOTAL = 95
 export const TEAM_MAX_TOTAL = 100
 
 /**
- * Players whose performance score (the 25% part of the signup score; see
- * `$lib/signups/formula`) is above this count toward `TEAM_MAX_HIGH_TOTAL`,
+ * Players whose performance score (the 25% part of the rating; see
+ * `$lib/signups/formula`) is this or more count toward `TEAM_MAX_HIGH_TOTAL`,
  * as does anyone who peaked Immortal 2 or higher. 21 is about what the
  * average Immortal 1 posts, so it catches players performing at Immortal
  * level, whatever their rank. An Immortal 1 peak on its own does not count.
@@ -42,14 +42,18 @@ export function isImmortalPeak(peakRank: string | null | undefined): boolean {
 /**
  * Why a player counts toward `TEAM_MAX_HIGH_TOTAL`, or null when they don't:
  * 'peak' for peaking Immortal 2 or higher since V26 Act 1, 'performance' for a
- * performance score above `HIGH_SCORE_THRESHOLD` without that peak.
+ * performance score of `HIGH_SCORE_THRESHOLD` or more without that peak.
  */
 export function highCapReason(
   peakRank: string | null | undefined,
   performanceScore: number | null | undefined
 ): HighCapReason | null {
   if (isImmortalPeak(peakRank) && peakRank !== 'Immortal 1') return 'peak'
-  if (performanceScore != null && Math.round(performanceScore * 100) > HIGH_SCORE_THRESHOLD * 100) {
+  // 21 and over, compared in hundredths like the stored scores.
+  if (
+    performanceScore != null &&
+    Math.round(performanceScore * 100) >= HIGH_SCORE_THRESHOLD * 100
+  ) {
     return 'performance'
   }
   return null
@@ -109,4 +113,29 @@ export function computeTopFiveAverage(rankNames: string[]): number {
   if (values.length < MIN_TEAM_PLAYERS) return Infinity
   const total = values.reduce((sum, value) => sum + value, 0)
   return total / MIN_TEAM_PLAYERS
+}
+
+/** "Immortal 3" → "Imm 3", for tight tags. */
+export function shortRank(rank: string): string {
+  return rank.replace(/^Immortal\b/, 'Imm')
+}
+
+/**
+ * The short tag the calculator and the approved-players list show for the
+ * limits a player counts toward. `high` marks the Immortal-level limit; an
+ * Immortal 1 peak alone only counts toward the most Immortals on the field.
+ */
+export function capTagText(
+  peakRank: string | null | undefined,
+  highReason: HighCapReason | null
+): { text: string; high: boolean } | null {
+  const peak = isImmortalPeak(peakRank) ? shortRank(peakRank!) : null
+  if (highReason === 'peak') return { text: `${peak ?? 'Imm 2+'} peak`, high: true }
+  if (highReason === 'performance') {
+    return {
+      text: peak ? `${peak} peak · ${HIGH_SCORE_THRESHOLD}+` : `${HIGH_SCORE_THRESHOLD}+ perf`,
+      high: true,
+    }
+  }
+  return peak ? { text: `${peak} peak`, high: false } : null
 }

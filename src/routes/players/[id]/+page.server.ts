@@ -11,6 +11,7 @@ import { getValorantMapLookup, mapThumbFor } from '$lib/server/valorant/maps'
 import { rematchPlayerMatchMapStatsForBase } from '$lib/server/imports/matching'
 import { loadCommentThread } from '$lib/server/comments'
 import { getViewerProfileId } from '$lib/server/auth/viewer'
+import { loadProfileSeasonRating } from '$lib/server/signups/profile-rating'
 import {
   loadRosterTimeline,
   loadSubOverridesForMatches,
@@ -116,6 +117,9 @@ export const load = async ({
       canEditRiotIdBase = viewer?.role === 'admin'
     }
   }
+
+  // The upcoming season's rating loads alongside everything else; it never throws.
+  const seasonRatingPromise = loadProfileSeasonRating(profileId)
 
   // Current roster spot, every past roster spot, and the aggregate stat rows
   // all key off the profile alone, so they go out together.
@@ -746,6 +750,7 @@ export const load = async ({
 
   return {
     meta,
+    seasonRating: await seasonRatingPromise,
     player: {
       profile_id: profileId,
       // The chosen display name is authoritative; Riot name and email are only

@@ -4,8 +4,11 @@
   import ArchiveBracket from '$lib/components/ArchiveBracket.svelte'
   import CommentThread from '$lib/components/CommentThread.svelte'
   import TeamSeed from '$lib/components/TeamSeed.svelte'
-  import { ArrowLeft } from 'lucide-svelte'
+  import { ArrowLeft, BookOpen, Calculator, ClipboardList, HelpCircle } from 'lucide-svelte'
   import { resolve } from '$app/paths'
+  import DiscordIcon from '$lib/components/icons/DiscordIcon.svelte'
+  import { formatMatchTime } from '$lib/format/match-time'
+  import { SEASON_STAGE_KEYS, SEASON_STAGE_LABELS } from '$lib/seasons/schedule'
 
   let { data }: PageProps = $props()
 
@@ -15,6 +18,21 @@
   const leaderboard = $derived(data.leaderboard ?? [])
   const bracket = $derived(data.bracket)
   const mapPool = $derived(season.map_pool ?? [])
+
+  /** Dates, joining steps and the cap, for a Rivals season that hasn't finished. */
+  const guide = $derived(data.guide ?? null)
+  const rulebookOpen = $derived(data.rulebookPublished ?? false)
+  const faqOpen = $derived(data.faqPublished ?? false)
+
+  /** The schedule's stages that have dates, in order. */
+  const guideStages = $derived(
+    guide
+      ? SEASON_STAGE_KEYS.map((key) => ({
+          label: SEASON_STAGE_LABELS[key],
+          ...guide.schedule.stages[key],
+        })).filter((s) => s.startsOn || s.endsOn)
+      : []
+  )
 
   // Presentation profile: which sections show + outbound links. Defaults to
   // everything on, so rivals events are unaffected.
@@ -214,6 +232,135 @@
       {#if activeTab === 'overview'}
         <!-- Overview is the whole season on one sheet; the other tabs are
              focused views of the same sections. -->
+        {#if guide}
+          <section class="sheet-section guide" aria-labelledby="guide-title">
+            <div class="sheet-head">
+              <h2 class="sheet-title" id="guide-title">Season guide</h2>
+              {#if guide.approvedPlayers > 0}
+                <span class="sheet-note head-note"
+                  >{guide.approvedPlayers} approved {guide.approvedPlayers === 1
+                    ? 'player'
+                    : 'players'}</span
+                >
+              {/if}
+            </div>
+            <div class="sheet-body guide-grid">
+              <div class="guide-card">
+                <h3 class="guide-card-title">Key dates</h3>
+                <dl class="guide-dates">
+                  {#if guide.signupsOpen}
+                    <div>
+                      <dt>Signups</dt>
+                      <dd><a href={resolve('/signup')}>Open now</a></dd>
+                    </div>
+                  {/if}
+                  {#if guide.calculatorOpensAt}
+                    <div>
+                      <dt>Team calculator opens, ratings lock</dt>
+                      <dd>
+                        {#if guide.calculatorOpen}
+                          <a href={resolve('/team-balance')}>Open now</a>
+                        {:else}
+                          {formatMatchTime(guide.calculatorOpensAt)}
+                        {/if}
+                      </dd>
+                    </div>
+                  {/if}
+                  {#each guideStages as stage (stage.label)}
+                    <div>
+                      <dt>{stage.label}</dt>
+                      <dd>{formatRange(stage.startsOn, stage.endsOn)}</dd>
+                    </div>
+                  {/each}
+                  <div>
+                    <dt>Season</dt>
+                    <dd>{formatRange(season.starts_on, season.ends_on)}</dd>
+                  </div>
+                </dl>
+              </div>
+
+              <div class="guide-card">
+                <h3 class="guide-card-title">New to Rivals?</h3>
+                <ol class="guide-steps">
+                  <li>
+                    Join the <a
+                      href="https://discord.gg/JpTYg2662C"
+                      target="_blank"
+                      rel="noopener noreferrer">Rivals Discord</a
+                    >. Every player needs to be in it.
+                  </li>
+                  <li>
+                    {#if guide.signupsOpen}<a href={resolve('/signup')}>Sign up</a>{:else}Sign up{/if}
+                    on the site with your Riot ID and a tracker link.
+                  </li>
+                  <li>
+                    Staff review it and set your rating. Ratings are released when the team
+                    calculator opens, on the
+                    <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolve() plus a hash -->
+                    <a href={resolve('/signup') + '#approved-players'}>signup page</a>.
+                  </li>
+                  <li>
+                    Find a team in #free-agents on Discord, or build one with friends. Its starting
+                    five has to fit the team cap.
+                  </li>
+                </ol>
+              </div>
+
+              {#if guide.cap}
+                <div class="guide-card">
+                  <h3 class="guide-card-title">Team cap</h3>
+                  <ul class="guide-cap">
+                    <li>
+                      The five players on the field must total <b
+                        >{guide.cap.minTotal}–{guide.cap.maxTotal}</b
+                      > rating, including after a sub comes in.
+                    </li>
+                    <li>
+                      Players who peaked Immortal 2 or higher, or have a performance score of
+                      <b>{guide.cap.highThreshold} or more</b>, can total at most
+                      <b>{guide.cap.maxHighTotal}</b>.
+                    </li>
+                    <li>
+                      At most <b>{guide.cap.maxImmortals}</b> players who peaked Immortal can play at
+                      once.
+                    </li>
+                  </ul>
+                  {#if guide.calculatorOpen || data.viewer?.isAdmin}
+                    <a href={resolve('/team-balance')} class="guide-inline-link"
+                      >Check a lineup in the team calculator</a
+                    >
+                  {/if}
+                </div>
+              {/if}
+            </div>
+
+            <nav class="guide-links" aria-label="Season links">
+              {#if guide.calculatorOpen}
+                <a href={resolve('/team-balance')} class="guide-link guide-link-primary"
+                  ><Calculator size={15} /> Team calculator</a
+                >
+              {/if}
+              {#if rulebookOpen}
+                <a href={resolve('/rulebook')} class="guide-link"><BookOpen size={15} /> Rulebook</a
+                >
+              {/if}
+              {#if faqOpen}
+                <a href={resolve('/faq')} class="guide-link"><HelpCircle size={15} /> FAQ</a>
+              {/if}
+              {#if guide.signupsOpen}
+                <a href={resolve('/signup')} class="guide-link"
+                  ><ClipboardList size={15} /> Sign up</a
+                >
+              {/if}
+              <a
+                href="https://discord.gg/JpTYg2662C"
+                class="guide-link"
+                target="_blank"
+                rel="noopener noreferrer"><DiscordIcon size={15} /> Discord</a
+              >
+            </nav>
+          </section>
+        {/if}
         {#if showMaps}
           <section class="sheet-section">
             <div class="sheet-head"><h2 class="sheet-title">Map Pool</h2></div>
@@ -269,7 +416,7 @@
           </section>
         {/if}
 
-        {#if !season.summary && teams.length === 0 && matches.length === 0}
+        {#if !guide && !season.summary && teams.length === 0 && matches.length === 0}
           <section class="sheet-section">
             <p class="empty-text">No data recorded for this season yet.</p>
           </section>

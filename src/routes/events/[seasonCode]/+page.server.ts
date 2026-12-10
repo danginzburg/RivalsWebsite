@@ -21,6 +21,7 @@ import { resolveSeasonProfile } from '$lib/seasons/profile'
 import { resolveMapPool as resolveSeasonMapPool, resolveRetiredMaps } from '$lib/seasons/mapPool'
 import { resolveSeasonMvp } from '$lib/seasons/mvp'
 import { pickStandingsBatch } from '$lib/server/leaderboard/batch'
+import { loadSeasonGuide } from '$lib/server/seasons/guide'
 
 type TeamRel = { id: string; name: string; tag?: string | null; logo_path?: string | null }
 type ProfileRel = { id: string; display_name: string | null }
@@ -50,6 +51,7 @@ export const load = async ({
       starts_on,
       ends_on,
       is_active,
+      calculator_opens_at,
       summary,
       metadata,
       logo_path,
@@ -506,6 +508,7 @@ export const load = async ({
     },
     comments,
     profile,
+    guide: await loadSeasonGuide(season, { isAdmin }),
     viewer: { isAdmin, profileId: viewerProfileId },
   }
 }

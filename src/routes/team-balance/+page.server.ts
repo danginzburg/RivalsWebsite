@@ -3,7 +3,7 @@ import { supabaseAdmin } from '$lib/supabase/admin'
 import { effectiveValue } from '$lib/server/signups'
 import { loadScoringContext } from '$lib/server/signups/performance'
 import { computePlayerScore } from '$lib/signups/formula'
-import { loadSignupSeason } from '$lib/server/signups/season'
+import { isCalculatorOpen, loadSignupSeason } from '$lib/server/signups/season'
 import { loadPlayerDirectory } from '$lib/server/players/directory'
 import {
   TEAM_MIN_TOTAL,
@@ -36,19 +36,10 @@ export const load = async ({ locals }: { locals: App.Locals }) => {
     maxImmortals: MAX_IMMORTAL_PLAYERS,
   }
 
-  // The caps stay hidden from players until the season is marked active, so they
-  // are announced with the season. Admins always see them.
+  // The caps go public with the calculator, at the season's calculator_opens_at
+  // (players get a 404 before then anyway). Admins always see them.
   const isAdmin = locals.user?.role === 'admin'
-  let seasonActive = false
-  if (season && !isAdmin) {
-    const { data } = await supabaseAdmin
-      .from('seasons')
-      .select('is_active')
-      .eq('id', season.id)
-      .maybeSingle()
-    seasonActive = data?.is_active === true
-  }
-  const cap = isAdmin || seasonActive ? teamCap : null
+  const cap = isAdmin || isCalculatorOpen(season) ? teamCap : null
 
   if (!season) return { season: null, cap, ratedPlayers: [] }
 
@@ -99,10 +90,12 @@ export const load = async ({ locals }: { locals: App.Locals }) => {
         /** Every approved Riot ID, so a player can be found by an alt or old name. */
         riotIds: (entry?.riot_ids ?? []) as string[],
         rank: row.current_rank ?? null,
+        /** Peak since V26 Act 1; shown on the tag for Immortal peaks. */
+        peakRank: row.peak_rank ?? null,
         value,
         /** Peaked Immortal 1+: limited to `maxImmortals` on the field. */
         immortal: isImmortalPeak(row.peak_rank),
-        /** Why they count toward the high cap: Immortal 2+ peak, or performance over the threshold. */
+        /** Why they count toward the high cap: Immortal 2+ peak, or performance of the threshold or more. */
         highReason: highCapReason(row.peak_rank, performanceScore),
         /** Shown beside a performance reason; sent only with the caps, which carry the threshold. */
         performanceScore:

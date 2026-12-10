@@ -13,6 +13,42 @@
   gap: 0.25rem;
 }
 
+.compare-head-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.kind-switch {
+  display: inline-flex;
+  padding: 0.1875rem;
+  border-radius: 0.5rem;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.kind-tab {
+  padding: 0.3125rem 0.75rem;
+  border-radius: 0.375rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  transition:
+    background-color 0.15s,
+    color 0.15s;
+}
+
+.kind-tab:hover {
+  color: var(--text);
+}
+
+.kind-tab-active {
+  background: rgba(192, 132, 252, 0.18);
+  color: var(--text);
+}
+
 .compare-title {
   margin: 0;
   font-size: 1.5rem;
@@ -247,7 +283,97 @@
   color: var(--text-muted);
 }
 
+.empty .empty-lede {
+  padding-bottom: 0.25rem;
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.empty .empty-hint {
+  font-size: 0.8125rem;
+}
+
+.sugg {
+  padding: 0.75rem 1rem 0;
+}
+
+.sugg-title {
+  margin: 0 0 0.5rem;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.sugg-matchups {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: 0.5rem;
+}
+
+.sugg-matchup {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  padding: 0.625rem 0.75rem;
+  border-radius: 0.5rem;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
+}
+
+.sugg-matchup:hover,
+.sugg-chip:hover {
+  background: rgba(192, 132, 252, 0.1);
+  border-color: rgba(192, 132, 252, 0.35);
+}
+
+.sugg-label {
+  font-size: 0.6875rem;
+  color: var(--text-muted);
+}
+
+.sugg-names {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.sugg-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.sugg-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.25rem 0.625rem 0.25rem 0.25rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 0.8125rem;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
+}
+
+.sugg-chip-name {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.sugg-chip-note {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
 .empty kbd {
+  white-space: nowrap;
   padding: 0.0625rem 0.375rem;
   border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: 0.25rem;

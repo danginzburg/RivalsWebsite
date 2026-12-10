@@ -68,6 +68,8 @@
       upcomingSignup={data.upcomingSignup}
       signupsOpen={data.signupsOpen ?? false}
       rulebookPublished={data.rulebookPublished ?? false}
+      faqPublished={data.faqPublished ?? false}
+      calculatorOpen={data.calculatorOpen ?? false}
       hasActivePickem={data.hasActivePickem ?? false}
       {liveMatch}
       {nextMatch}
