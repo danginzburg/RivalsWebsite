@@ -121,15 +121,14 @@ export const PATCH: RequestHandler = async ({ locals, request }) => {
 
   const { data: existing } = await supabaseAdmin
     .from('player_signups')
-    .select('id, profile_id, season_id, status, current_rank, peak_rank, manual_adjustment')
+    .select(
+      'id, profile_id, season_id, status, current_rank, peak_rank, computed_value, manual_adjustment'
+    )
     .eq('id', id)
     .maybeSingle()
 
   if (!existing) throw error(404, 'Signup not found')
   const [{ display_name: currentRiotName }] = await withSignupRiotIds([existing])
-
-  const currentRank = normalizeOptional(body.currentRank) ?? existing.current_rank
-  const peakRank = normalizeOptional(body.peakRank) ?? existing.peak_rank
 
   // The Riot name this save leaves, synced to the primary account below.
   const displayName =
@@ -137,15 +136,26 @@ export const PATCH: RequestHandler = async ({ locals, request }) => {
 
   const scoring = existing.season_id
     ? await loadScoringContext(existing.season_id)
-    : { performance: null, scale: null }
-  const computedValue = computeSignupValue({
-    current_rank: currentRank,
-    peak_rank: peakRank,
-    performance:
-      scoring.performance?.get(existing.profile_id) ??
-      (scoring.performance ? null : await loadPerformanceFor(existing.profile_id)),
-    scale: scoring.scale,
-  })
+    : { performance: null, scale: null, locked: false }
+  // Locked ratings keep a scored signup's ranks and score as they were; only
+  // a manual adjustment or override changes its rating from then on.
+  const frozen = scoring.locked && existing.computed_value != null
+  const currentRank = frozen
+    ? existing.current_rank
+    : (normalizeOptional(body.currentRank) ?? existing.current_rank)
+  const peakRank = frozen
+    ? existing.peak_rank
+    : (normalizeOptional(body.peakRank) ?? existing.peak_rank)
+  const computedValue = frozen
+    ? Number(existing.computed_value)
+    : computeSignupValue({
+        current_rank: currentRank,
+        peak_rank: peakRank,
+        performance:
+          scoring.performance?.get(existing.profile_id) ??
+          (scoring.performance ? null : await loadPerformanceFor(existing.profile_id)),
+        scale: scoring.scale,
+      })
 
   // `undefined` leaves the adjustment alone; blank clears it to 0.
   const manualAdjustment =

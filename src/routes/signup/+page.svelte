@@ -411,7 +411,17 @@
                               </a>
                             </td>
                             <td class="col-discord">{row.discord ?? '—'}</td>
-                            <td class="col-score">{row.score ?? '—'}</td>
+                            <td class="col-score">
+                              {row.score ?? '—'}{#if row.highReason}<span
+                                  class="su-high-mark"
+                                  title={row.highReason === 'peak'
+                                    ? 'Immortal 2+ peak: counts toward the Immortal-level limit'
+                                    : 'Immortal-level performance: counts toward the Immortal-level limit'}
+                                  aria-label={row.highReason === 'peak'
+                                    ? 'Immortal 2+ peak'
+                                    : 'Immortal-level performance'}>◆</span
+                                >{/if}
+                            </td>
                           </tr>
                         {:else}
                           <tr><td colspan="4" class="su-table-empty">No players match.</td></tr>
@@ -419,6 +429,12 @@
                       </tbody>
                     </table>
                   </div>
+                  {#if ratings.rows.some((r) => r.highReason)}
+                    <p class="su-high-key">
+                      <span class="su-high-mark" aria-hidden="true">◆</span> counts toward the Immortal-level
+                      limit: peaked Immortal 2 or higher, or performs at Immortal level
+                    </p>
+                  {/if}
                 {/if}
               </div>
             {/if}

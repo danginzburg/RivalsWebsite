@@ -1,6 +1,8 @@
 import { requireNavPage } from '$lib/server/nav-visibility'
 import { supabaseAdmin } from '$lib/supabase/admin'
 import { effectiveValue } from '$lib/server/signups'
+import { loadScoringContext } from '$lib/server/signups/performance'
+import { computePlayerScore } from '$lib/signups/formula'
 import { loadSignupSeason } from '$lib/server/signups/season'
 import { loadPlayerDirectory } from '$lib/server/players/directory'
 import {
@@ -8,6 +10,9 @@ import {
   TEAM_MAX_TOTAL,
   TEAM_MAX_HIGH_TOTAL,
   HIGH_SCORE_THRESHOLD,
+  highCapReason,
+  isImmortalPeak,
+  MAX_IMMORTAL_PLAYERS,
 } from '$lib/team-balance'
 
 /**
@@ -28,6 +33,7 @@ export const load = async ({ locals }: { locals: App.Locals }) => {
     maxTotal: TEAM_MAX_TOTAL,
     maxHighTotal: TEAM_MAX_HIGH_TOTAL,
     highThreshold: HIGH_SCORE_THRESHOLD,
+    maxImmortals: MAX_IMMORTAL_PLAYERS,
   }
 
   // The caps stay hidden from players until the season is marked active, so they
@@ -49,7 +55,7 @@ export const load = async ({ locals }: { locals: App.Locals }) => {
   const { data: signups, error: signupsError } = await supabaseAdmin
     .from('player_signups')
     .select(
-      'profile_id, status, current_rank, computed_value, manual_value_override, manual_adjustment'
+      'profile_id, status, current_rank, peak_rank, computed_value, manual_value_override, manual_adjustment'
     )
     .in('status', isAdmin ? ['approved', 'pending'] : ['approved'])
     .eq('season_id', season.id)
@@ -63,15 +69,24 @@ export const load = async ({ locals }: { locals: App.Locals }) => {
   const rows = signups ?? []
   if (rows.length === 0) return { season, cap, ratedPlayers: [] }
 
-  const directory = await loadPlayerDirectory(rows.map((r) => r.profile_id)).catch((err) => {
-    console.error('Failed to load player directory for calculator:', err)
-    return new Map()
-  })
+  const [directory, scoring] = await Promise.all([
+    loadPlayerDirectory(rows.map((r) => r.profile_id)).catch((err) => {
+      console.error('Failed to load player directory for calculator:', err)
+      return new Map()
+    }),
+    loadScoringContext(season.id),
+  ])
 
   const ratedPlayers = rows
     .map((row) => {
       const entry = directory.get(row.profile_id)
       const value = effectiveValue(row)
+      const { performanceScore } = computePlayerScore({
+        currentRank: row.current_rank,
+        peakRank: row.peak_rank,
+        performance: scoring.performance.get(row.profile_id) ?? null,
+        scale: scoring.scale,
+      })
       const riotId = entry?.riot_name
         ? entry.riot_tag
           ? `${entry.riot_name}#${entry.riot_tag}`
@@ -85,6 +100,13 @@ export const load = async ({ locals }: { locals: App.Locals }) => {
         riotIds: (entry?.riot_ids ?? []) as string[],
         rank: row.current_rank ?? null,
         value,
+        /** Peaked Immortal 1+: limited to `maxImmortals` on the field. */
+        immortal: isImmortalPeak(row.peak_rank),
+        /** Why they count toward the high cap: Immortal 2+ peak, or performance over the threshold. */
+        highReason: highCapReason(row.peak_rank, performanceScore),
+        /** Shown beside a performance reason; sent only with the caps, which carry the threshold. */
+        performanceScore:
+          cap && performanceScore != null ? Math.round(performanceScore * 100) / 100 : null,
         isManual: row.manual_value_override != null || Number(row.manual_adjustment ?? 0) !== 0,
         isPending: row.status === 'pending',
       }

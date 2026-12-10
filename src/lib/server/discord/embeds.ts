@@ -867,12 +867,23 @@ export function adminAlertPayload(alert: AdminAlert, siteUrl: string): WebhookPa
 /** Discord's limit on a message's `content`. */
 export const MESSAGE_CONTENT_LIMIT = 2000
 
-export type RatingsListRow = { riotId: string | null; discord: string | null; score: number | null }
+export type RatingsListRow = {
+  riotId: string | null
+  discord: string | null
+  score: number | null
+  /** Counts toward the team's Immortal-level limit: marked with `HIGH_CAP_MARK`. */
+  highReason?: string | null
+}
 
-/** One line of the ratings list: `12. Name#TAG — 1234`. */
+/** Marks a player who counts toward the team's Immortal-level limit. */
+export const HIGH_CAP_MARK = '◆'
+const HIGH_CAP_KEY = `${HIGH_CAP_MARK} counts toward the Immortal-level limit (Immortal 2+ peak or Immortal-level performance)`
+
+/** One line of the ratings list: `12. Name#TAG — 1234`, with `◆` if they count toward the limit. */
 export function ratingsListLine(row: RatingsListRow, place: number): string {
   const name = escapeMarkdown(row.riotId || row.discord || 'Unknown player')
-  return `${place}. ${name} — ${row.score == null ? 'unrated' : `**${row.score}**`}`
+  const mark = row.highReason ? ` ${HIGH_CAP_MARK}` : ''
+  return `${place}. ${name} — ${row.score == null ? 'unrated' : `**${row.score}**`}${mark}`
 }
 
 /**
@@ -885,8 +896,9 @@ export function ratingsListPayloads(
   rows: readonly RatingsListRow[],
   limit: number = MESSAGE_CONTENT_LIMIT
 ): WebhookPayload[] {
-  const header = `**${escapeMarkdown(seasonName)} player ratings**`
-  if (rows.length === 0) return [{ content: `${header}\nNo approved players yet.` }]
+  const title = `**${escapeMarkdown(seasonName)} player ratings**`
+  const header = rows.some((r) => r.highReason) ? `${title}\n-# ${HIGH_CAP_KEY}` : title
+  if (rows.length === 0) return [{ content: `${title}\nNo approved players yet.` }]
 
   const messages: string[] = []
   let current = header

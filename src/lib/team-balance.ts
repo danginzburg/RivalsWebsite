@@ -2,26 +2,66 @@
  * Allowed range for the combined signup score of a team's starting five. Fixed
  * in code: change it here, not in the database. Subs do not count.
  *
- * Signup scores are 0.75 × rank + 0.25 × performance on a 1–25 scale (see
- * `$lib/signups/formula`). The average Season 5 player is about Ascendant 2,
- * which scores about 19.8, so five of them make about 99: the ceiling. The 80
- * strongest would make starting fives of about 104, so every team starts some
- * lower-rated players. The floor keeps any team from being left hopeless. The
- * players who don't start form a sub pool.
+ * Signup scores are 0.75 × rank + 0.25 × performance, in rank points (see
+ * `$lib/signups/formula`). The average Season 5 Ascendant 2 scores about 19.9,
+ * so five of them make about 100: the ceiling. The 80 strongest would make
+ * starting fives of about 106, so every team starts some lower-rated players.
+ * The floor keeps any team from being left hopeless. The players who don't
+ * start form a sub pool.
  */
-export const TEAM_MIN_TOTAL = 94
-export const TEAM_MAX_TOTAL = 99
+export const TEAM_MIN_TOTAL = 95
+export const TEAM_MAX_TOTAL = 100
 
-/** Starters scoring above this count toward `TEAM_MAX_HIGH_TOTAL`. */
+/**
+ * Players whose performance score (the 25% part of the signup score; see
+ * `$lib/signups/formula`) is above this count toward `TEAM_MAX_HIGH_TOTAL`,
+ * as does anyone who peaked Immortal 2 or higher. 21 is about what the
+ * average Immortal 1 posts, so it catches players performing at Immortal
+ * level, whatever their rank. An Immortal 1 peak on its own does not count.
+ */
 export const HIGH_SCORE_THRESHOLD = 21
 
 /**
- * Highest combined score of the starters above `HIGH_SCORE_THRESHOLD`. Two
- * always fit; it decides who can start three. At 64.5 three of the lower high
- * scorers (about Immortal 1) can start together, but no triple fits once one
- * of them is a top player (Immortal 3 or Radiant). Four never fit.
+ * Highest combined signup score of the counted players on the field (see
+ * `countsTowardHighCap`). Two always fit; it decides who can field three
+ * counted players, and four never fit.
  */
 export const TEAM_MAX_HIGH_TOTAL = 64.5
+
+/** Why a player counts toward `TEAM_MAX_HIGH_TOTAL`. */
+export type HighCapReason = 'peak' | 'performance'
+
+/** Most players who peaked Immortal 1 or higher a team may have on the field at once. */
+export const MAX_IMMORTAL_PLAYERS = 3
+
+/** Peaked Immortal 1 or higher since V26 Act 1: limited to `MAX_IMMORTAL_PLAYERS` on the field. */
+export function isImmortalPeak(peakRank: string | null | undefined): boolean {
+  return !!peakRank && (peakRank.startsWith('Immortal') || peakRank === 'Radiant')
+}
+
+/**
+ * Why a player counts toward `TEAM_MAX_HIGH_TOTAL`, or null when they don't:
+ * 'peak' for peaking Immortal 2 or higher since V26 Act 1, 'performance' for a
+ * performance score above `HIGH_SCORE_THRESHOLD` without that peak.
+ */
+export function highCapReason(
+  peakRank: string | null | undefined,
+  performanceScore: number | null | undefined
+): HighCapReason | null {
+  if (isImmortalPeak(peakRank) && peakRank !== 'Immortal 1') return 'peak'
+  if (performanceScore != null && Math.round(performanceScore * 100) > HIGH_SCORE_THRESHOLD * 100) {
+    return 'performance'
+  }
+  return null
+}
+
+/** Whether a player counts toward `TEAM_MAX_HIGH_TOTAL` (see `highCapReason`). */
+export function countsTowardHighCap(
+  peakRank: string | null | undefined,
+  performanceScore: number | null | undefined
+): boolean {
+  return highCapReason(peakRank, performanceScore) !== null
+}
 
 export const MIN_TEAM_PLAYERS = 5
 export const MAX_TEAM_PLAYERS = 8

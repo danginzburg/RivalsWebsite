@@ -9,6 +9,9 @@ export type RescoreChange = { profileId: string; before: number | null; after: n
  * the ones that changed. Every score leans on the season's scale, which is
  * built from all of its signups, so a change to one player (linked stats, new
  * ranks) can move the others a little: the whole season is redone.
+ *
+ * Once ratings are locked only signups without a score are scored; every
+ * other score stays as it was.
  */
 export async function rescoreSeasonSignups(
   seasonId: string
@@ -20,11 +23,12 @@ export async function rescoreSeasonSignups(
   if (error) throw new Error(`Failed to load signups: ${error.message}`)
 
   const rows = signups ?? []
-  const { performance, scale } = await loadScoringContext(seasonId)
+  const { performance, scale, locked } = await loadScoringContext(seasonId)
   const changes: RescoreChange[] = []
   let approvedChanged = false
 
   for (const s of rows) {
+    if (locked && s.computed_value != null) continue
     const after = computeSignupValue({
       current_rank: s.current_rank,
       peak_rank: s.peak_rank,

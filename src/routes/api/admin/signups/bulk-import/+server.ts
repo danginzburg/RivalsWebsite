@@ -88,10 +88,11 @@ export const POST: RequestHandler = async ({ locals, request }) => {
   ])
   // Each season's scale, built from its signups as they stand before this call.
   const seasonIds = [...new Set(signups.map((s) => s.season_id).filter((id): id is string => !!id))]
+  const contexts = new Map(
+    await Promise.all(seasonIds.map(async (id) => [id, await loadScoringContext(id)] as const))
+  )
   const scales = new Map<string, PerformanceScale | null>(
-    await Promise.all(
-      seasonIds.map(async (id) => [id, (await loadScoringContext(id)).scale] as const)
-    )
+    [...contexts].map(([id, ctx]) => [id, ctx.scale])
   )
   const rows: BulkSignupRow[] = signups.map((s) => ({
     id: s.id,
@@ -108,6 +109,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
     alts: alts.get(s.profile_id) ?? [],
     alt_check: s.alt_check,
     manual: s.manual_value_override != null || Number(s.manual_adjustment ?? 0) !== 0,
+    locked: (s.season_id && contexts.get(s.season_id)?.locked) || false,
   }))
   const deps: BulkImportDeps = {
     async lookupRiot(target, opts) {
