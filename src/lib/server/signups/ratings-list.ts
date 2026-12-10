@@ -1,6 +1,9 @@
 import { supabaseAdmin } from '$lib/supabase/admin'
 import { loadPlayerDirectory } from '$lib/server/players/directory'
 import { effectiveValue } from '$lib/server/signups'
+import { loadScoringContext } from '$lib/server/signups/performance'
+import { computePlayerScore } from '$lib/signups/formula'
+import { highCapReason, type HighCapReason } from '$lib/team-balance'
 
 export type SignupRatingRow = {
   profileId: string
@@ -8,6 +11,11 @@ export type SignupRatingRow = {
   discord: string | null
   /** Final score: formula plus adjustment, or the manual override. */
   score: number | null
+  /**
+   * Why they count toward the team's Immortal-level limit (see
+   * `highCapReason`), or null. Only who counts is shown, never the numbers.
+   */
+  highReason: HighCapReason | null
 }
 
 export type SignupRatingsList = {
@@ -46,13 +54,18 @@ async function loadApprovedRows(seasonId: string): Promise<SignupRatingRow[]> {
 export async function loadApprovedSignupRatings(seasonId: string): Promise<SignupRatingRow[]> {
   const { data, error } = await supabaseAdmin
     .from('player_signups')
-    .select('profile_id, discord_handle, computed_value, manual_value_override, manual_adjustment')
+    .select(
+      'profile_id, discord_handle, current_rank, peak_rank, computed_value, manual_value_override, manual_adjustment'
+    )
     .eq('season_id', seasonId)
     .eq('status', 'approved')
   if (error) throw new Error(`player_signups lookup failed: ${error.message}`)
   if (!data?.length) return []
 
-  const directory = await loadPlayerDirectory(data.map((s) => s.profile_id))
+  const [directory, scoring] = await Promise.all([
+    loadPlayerDirectory(data.map((s) => s.profile_id)),
+    loadScoringContext(seasonId),
+  ])
   const rows: SignupRatingRow[] = data.map((signup) => {
     const player = directory.get(signup.profile_id)
     const name = player?.riot_name?.trim()
@@ -62,6 +75,15 @@ export async function loadApprovedSignupRatings(seasonId: string): Promise<Signu
       riotId: name ? (tag ? `${name}#${tag}` : name) : null,
       discord: signup.discord_handle || player?.discord_username || null,
       score: effectiveValue(signup),
+      highReason: highCapReason(
+        signup.peak_rank,
+        computePlayerScore({
+          currentRank: signup.current_rank,
+          peakRank: signup.peak_rank,
+          performance: scoring.performance.get(signup.profile_id) ?? null,
+          scale: scoring.scale,
+        }).performanceScore
+      ),
     }
   })
 

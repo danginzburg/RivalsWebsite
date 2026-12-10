@@ -32,13 +32,15 @@ const { data: signups, error } = await db
 if (error) throw new Error(error.message)
 
 const rows = signups ?? []
-const [{ performance, scale }, directory] = await Promise.all([
+const [{ performance, scale, locked }, directory] = await Promise.all([
   loadScoringContext(season.id),
   loadPlayerDirectory(rows.map((s) => s.profile_id)),
 ])
 
 let changed = 0
+if (locked) console.log(`${season.name}: ratings are locked; only unscored signups are scored.`)
 for (const s of rows) {
+  if (locked && s.computed_value != null) continue
   const next = computeSignupValue({
     current_rank: s.current_rank,
     peak_rank: s.peak_rank,

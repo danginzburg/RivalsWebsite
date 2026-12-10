@@ -63,6 +63,8 @@ export type BulkSignupRow = {
   alt_check: SignupAltCheck | null
   /** Has a manual adjustment or a manual value override. */
   manual?: boolean
+  /** The season's ratings are locked: a scored row keeps its ranks and score. */
+  locked?: boolean
 }
 
 export type SignupPatch = {
@@ -231,6 +233,11 @@ export async function runBulkImport(
       report.stoppedEarly = true
       report.remaining = rows.length - index
       break
+    }
+
+    if (row.locked && row.computed_value != null) {
+      record(row, 'skipped', 'Ratings are locked.')
+      continue
     }
 
     gamesNote = null

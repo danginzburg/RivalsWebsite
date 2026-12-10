@@ -126,6 +126,12 @@ export async function loadPerformanceFor(profileId: string): Promise<Performance
 export type ScoringContext = {
   performance: Map<string, PerformanceResult>
   scale: PerformanceScale | null
+  /**
+   * Ratings are locked (the calculator has opened): a signup that already has
+   * a score keeps it, and its ranks, until an admin sets a value by hand. Only
+   * signups without a score yet are scored, on the locked scale.
+   */
+  locked: boolean
 }
 
 /**
@@ -133,6 +139,11 @@ export type ScoringContext = {
  * the season that isn't rejected and has both ranks, so one player's change
  * can move everyone a little: after saving ranks, rescore the whole season
  * (`./rescore`).
+ *
+ * Ratings lock when the season's team calculator opens (`calculator_opens_at`):
+ * from then on the scale saved in `seasons.performance_scale` is used, saved
+ * by the first call after that time. Later signups and rank fixes are scored
+ * on the locked scale; a signup that already had a score keeps it (`locked`).
  */
 export async function loadScoringContext(seasonId: string): Promise<ScoringContext> {
   const rows = await fetchAllRows<{
@@ -148,11 +159,61 @@ export async function loadScoringContext(seasonId: string): Promise<ScoringConte
       .order('id')
   )
   const performance = await loadPerformanceForPlayers(rows.map((r) => r.profile_id))
+  const lock = await loadScaleLock(seasonId)
+  if (lock?.scale) return { performance, scale: lock.scale, locked: true }
   const scale = buildPerformanceScale(
     rows.map((r) => ({
       rankScore: rankScore(r.current_rank, r.peak_rank),
       perf: performance.get(r.profile_id)?.perf ?? null,
     }))
   )
-  return { performance, scale }
+  if (lock && scale) await saveLockedScale(seasonId, scale)
+  return { performance, scale, locked: lock !== null }
+}
+
+/**
+ * Whether a season's ratings are locked, and the scale saved when they
+ * locked. Null when they aren't locked yet, or the lock can't be read (say
+ * before the column's migration): scores then stay live.
+ */
+async function loadScaleLock(
+  seasonId: string,
+  now = Date.now()
+): Promise<{ scale: PerformanceScale | null } | null> {
+  const { data, error } = await supabaseAdmin
+    .from('seasons')
+    .select('calculator_opens_at, performance_scale')
+    .eq('id', seasonId)
+    .maybeSingle()
+  if (error || !data) return null
+  return isRatingsLocked(data.calculator_opens_at, now)
+    ? { scale: parseScale(data.performance_scale) }
+    : null
+}
+
+/** Ratings lock once the calculator's scheduled open time has passed. */
+export function isRatingsLocked(calculatorOpensAt: string | null | undefined, now = Date.now()) {
+  if (!calculatorOpensAt) return false
+  const opensAt = new Date(calculatorOpensAt).getTime()
+  return Number.isFinite(opensAt) && opensAt <= now
+}
+
+function parseScale(value: unknown): PerformanceScale | null {
+  if (!value || typeof value !== 'object') return null
+  const v = value as Record<string, unknown>
+  const nums = [v.rankMean, v.rankSd, v.perfMean, v.perfSd]
+  const noStats = v.noStats as Record<string, unknown> | undefined
+  if (!nums.every((n) => typeof n === 'number' && Number.isFinite(n))) return null
+  if (typeof noStats?.a !== 'number' || typeof noStats?.b !== 'number') return null
+  return value as PerformanceScale
+}
+
+/** Save the scale a season locked with; an existing one is never overwritten. */
+async function saveLockedScale(seasonId: string, scale: PerformanceScale) {
+  const { error } = await supabaseAdmin
+    .from('seasons')
+    .update({ performance_scale: scale })
+    .eq('id', seasonId)
+    .is('performance_scale', null)
+  if (error) console.error('Failed to lock the performance scale:', error)
 }

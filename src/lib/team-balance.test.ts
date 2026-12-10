@@ -1,0 +1,29 @@
+import { describe, expect, it } from 'vitest'
+import { highCapReason, isImmortalPeak } from './team-balance'
+
+describe('highCapReason', () => {
+  it('counts an Immortal 2+ peak', () => {
+    expect(highCapReason('Immortal 2', 15)).toBe('peak')
+    expect(highCapReason('Radiant', null)).toBe('peak')
+  })
+
+  it('does not count an Immortal 1 peak on its own', () => {
+    expect(highCapReason('Immortal 1', 20.99)).toBeNull()
+    expect(highCapReason('Immortal 1', null)).toBeNull()
+  })
+
+  it('counts performance over 21 at any rank', () => {
+    expect(highCapReason('Immortal 1', 21.01)).toBe('performance')
+    expect(highCapReason('Ascendant 2', 25.9)).toBe('performance')
+    expect(highCapReason('Ascendant 2', 21)).toBeNull()
+  })
+})
+
+describe('isImmortalPeak', () => {
+  it('includes every Immortal and Radiant peak', () => {
+    expect(isImmortalPeak('Immortal 1')).toBe(true)
+    expect(isImmortalPeak('Radiant')).toBe(true)
+    expect(isImmortalPeak('Ascendant 3')).toBe(false)
+    expect(isImmortalPeak(null)).toBe(false)
+  })
+})
