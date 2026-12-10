@@ -72,7 +72,9 @@ export const load: PageServerLoad = async ({ fetch, url, locals, cookies }) => {
   const urlBatchId = url.searchParams.get('batchId')
   const rememberedBatchId = urlBatchId ? null : (cookies.get(LAST_BATCH_COOKIE) ?? null)
   const initialQ = String(url.searchParams.get('q') ?? '')
-  const initialMinGames = Math.max(0, safeInt(url.searchParams.get('minGames'), 0))
+  // Null when the link names no minimum: the page then applies its own default.
+  const minGamesParam = url.searchParams.get('minGames')
+  const initialMinGames = minGamesParam === null ? null : Math.max(0, safeInt(minGamesParam, 0))
   const initialSort = normalizeSort(url.searchParams.get('sort'))
   const initialDir = normalizeDir(url.searchParams.get('dir'), initialSort)
   // Toggles ride in the URL because changing batch is a full navigation,

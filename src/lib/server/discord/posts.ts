@@ -75,6 +75,11 @@ const supabaseStore: PostStore = {
 
 let store: PostStore = supabaseStore
 
+/** The stored post under `key`, if any. */
+export function getPost(key: PostKey): Promise<PostRow | null> {
+  return store.get(key)
+}
+
 /** Tests only: swap the table for an in-memory store. Pass nothing to restore it. */
 export function setPostStore(next?: PostStore) {
   store = next ?? supabaseStore

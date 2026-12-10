@@ -1,6 +1,7 @@
 <script lang="ts">
   import TeamSeed from '$lib/components/TeamSeed.svelte'
   import { resolve } from '$app/paths'
+  import { formatMatchTime } from '$lib/format/match-time'
 
   type CardTeam = { id?: string; name?: string; tag?: string | null; logo_url?: string | null }
 
@@ -41,11 +42,6 @@
 
   function seedOf(t: CardTeam | null): number | null {
     return t?.id ? (seeds[t.id] ?? null) : null
-  }
-
-  function formatLocal(value: string | null | undefined) {
-    if (!value) return 'Date TBD'
-    return new Date(value).toLocaleString(undefined, { timeZoneName: 'short' })
   }
 </script>
 
@@ -96,7 +92,7 @@
   <div class="match-meta">
     <span class="match-format">BO{match.best_of}</span>
     <span class="meta-dot">·</span>
-    <span>{formatLocal(match.scheduled_at)}</span>
+    <span>{formatMatchTime(match.scheduled_at)}</span>
   </div>
 </a>
 

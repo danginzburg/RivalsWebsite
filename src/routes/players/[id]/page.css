@@ -136,6 +136,49 @@
   color: rgba(255, 255, 255, 0.6);
 }
 
+.season-rating {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  align-self: flex-start;
+  gap: 0.25rem 0.5rem;
+  margin-top: 0.125rem;
+  padding: 0.25rem 0.625rem;
+  border-radius: 0.5rem;
+  border: 1px solid rgba(192, 132, 252, 0.25);
+  background: rgba(192, 132, 252, 0.08);
+  font-size: 0.8125rem;
+  transition: border-color 0.15s;
+}
+
+.season-rating:hover {
+  border-color: rgba(192, 132, 252, 0.5);
+}
+
+.season-rating-label {
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.season-rating-value {
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.season-rating-place {
+  color: rgba(255, 255, 255, 0.6);
+  font-variant-numeric: tabular-nums;
+}
+
+.season-rating-high {
+  font-size: 0.75rem;
+  color: rgb(216, 180, 254);
+}
+
 .hero-actions {
   align-self: flex-start;
 }

@@ -2,7 +2,7 @@
   import PageContainer from '$lib/components/PageContainer.svelte'
   import PageHeading from '$lib/components/PageHeading.svelte'
   import ContentBody from '$lib/components/content/ContentBody.svelte'
-  import { BookOpen } from 'lucide-svelte'
+  import { BookOpen, ArrowUp, Check, Link } from 'lucide-svelte'
   import { claimPageHeadingIds, contentPlainText } from '$lib/content/format'
   import type { PageProps } from './$types'
 
@@ -42,6 +42,23 @@
       all.map((item) => item.anchor)
     )
   })
+
+  /** "Dec 13, 2026" from the stored `YYYY-MM-DD`, read as a calendar day. */
+  const updatedLabel = $derived(
+    new Date(`${data.updatedOn}T00:00:00Z`).toLocaleDateString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      timeZone: 'UTC',
+    })
+  )
+
+  /** Back to top shows once the reader is well into the page. */
+  let showTop = $state(false)
+
+  function toTop() {
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
 
   let activeId = $state<string>('')
   let search = $state('')
@@ -89,8 +106,28 @@
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
 
+  // ── Section links: click a number to copy a link straight to it ─────────
+  let copiedAnchor = $state<string | null>(null)
+  let copiedTimer: ReturnType<typeof setTimeout> | null = null
+
+  async function copySectionLink(anchor: string) {
+    const url = `${location.origin}${location.pathname}#${anchor}`
+    // Put the anchor in the address bar too, so the link can be copied from there.
+    history.replaceState(history.state, '', `#${anchor}`)
+    try {
+      await navigator.clipboard.writeText(url)
+    } catch {
+      window.prompt('Copy this link:', url)
+      return
+    }
+    copiedAnchor = anchor
+    if (copiedTimer) clearTimeout(copiedTimer)
+    copiedTimer = setTimeout(() => (copiedAnchor = null), 1800)
+  }
+
   /** Highlight the section currently in view. */
   function onScroll() {
+    showTop = window.scrollY > 600
     for (const section of sections) {
       const el = document.getElementById(section.anchor)
       if (!el) continue
@@ -102,6 +139,22 @@
     }
   }
 </script>
+
+{#snippet ruleNum(number: string, anchor: string, title: string)}
+  <button
+    type="button"
+    class="rule-num"
+    class:rule-num-copied={copiedAnchor === anchor}
+    onclick={() => copySectionLink(anchor)}
+    title={copiedAnchor === anchor ? 'Link copied' : `Copy a link to ${number} ${title}`}
+    aria-label={copiedAnchor === anchor ? 'Link copied' : `Copy a link to section ${number}`}
+  >
+    {number}
+    <span class="rule-num-icon" aria-hidden="true">
+      {#if copiedAnchor === anchor}<Check size={13} />{:else}<Link size={13} />{/if}
+    </span>
+  </button>
+{/snippet}
 
 <svelte:head><title>Rulebook</title></svelte:head>
 <svelte:window onscroll={onScroll} />
@@ -136,7 +189,15 @@
     <!-- Content -->
     <div class="rulebook-body">
       <div class="rulebook-header">
-        <PageHeading title="Rulebook" subtitle="Last updated {data.updatedOn}" icon={BookOpen} />
+        <PageHeading title="Rulebook" subtitle="Last updated {updatedLabel}" icon={BookOpen} />
+        <p class="rulebook-changelog">
+          Every change is posted in
+          <a
+            href="https://discord.com/channels/1296588876651040892/1322628120876023828"
+            target="_blank"
+            rel="noopener noreferrer">#rivals-changelog</a
+          > on Discord.
+        </p>
       </div>
 
       <input bind:value={search} class="rulebook-search" placeholder="Search the rulebook..." />
@@ -155,7 +216,7 @@
         {#each filteredSections as section (section.key)}
           <section id={section.anchor} class="rule-section">
             <h2 class="rule-title">
-              <span class="rule-num">{section.number}.</span>
+              {@render ruleNum(section.number, section.anchor, section.title)}
               {section.title}
             </h2>
             {#if section.body.trim()}
@@ -164,7 +225,7 @@
             {#each section.subsections as sub (sub.key)}
               <div id={sub.anchor} class="rule-subsection">
                 <h3 class="rule-subtitle">
-                  <span class="rule-num">{sub.number}</span>
+                  {@render ruleNum(sub.number, sub.anchor, sub.title)}
                   {sub.title}
                 </h3>
                 {#if sub.body.trim()}
@@ -173,7 +234,7 @@
                 {#each sub.subsections as clause (clause.key)}
                   <div id={clause.anchor} class="rule-clause">
                     <h4 class="rule-clausetitle">
-                      <span class="rule-num">{clause.number}</span>
+                      {@render ruleNum(clause.number, clause.anchor, clause.title)}
                       {clause.title}
                     </h4>
                     {#if clause.body.trim()}
@@ -189,5 +250,11 @@
     </div>
   </div>
 </PageContainer>
+
+{#if showTop}
+  <button type="button" class="to-top" onclick={toTop} aria-label="Back to top" title="Back to top">
+    <ArrowUp size={18} />
+  </button>
+{/if}
 
 <style src="./page.css"></style>

@@ -9,7 +9,7 @@ import {
   normalizeTrackerLinks,
   MAX_TRACKER_LINKS,
 } from '$lib/server/signups'
-import { loadSignupSeason } from '$lib/server/signups/season'
+import { isCalculatorOpen, loadSignupSeason } from '$lib/server/signups/season'
 import { loadSignupRatings } from '$lib/server/signups/ratings-list'
 import { riotIdOwnedByOther, upsertPrimaryRiotAccount } from '$lib/server/players/riot-accounts'
 import { lookupPlayer } from '$lib/server/players/directory'
@@ -66,7 +66,8 @@ export const load = async ({ locals }: { locals: App.Locals }) => {
       signupSeason,
       signup: null,
       maxTrackerLinks: MAX_TRACKER_LINKS,
-      ratings: signupSeason ? await loadSignupRatings(signupSeason.id, { isAdmin: false }) : null,
+      ratings: signupSeason ? await loadSignupRatings(signupSeason, { isAdmin: false }) : null,
+      capPublic: isCalculatorOpen(signupSeason),
     }
   }
 
@@ -95,12 +96,25 @@ export const load = async ({ locals }: { locals: App.Locals }) => {
       tracker_url: trackerProfileUrl(player?.riot_name, player?.riot_tag),
     },
     signupSeason,
-    // The value shown to the player includes any admin adjustment.
-    signup: existing && { ...existing, assigned_value: effectiveValue(existing) },
+    // The value shown to the player includes any admin adjustment. Ratings stay
+    // private until they are released (frozen) when the team calculator opens.
+    signup: existing && {
+      ...existing,
+      computed_value: null,
+      manual_value_override: null,
+      manual_adjustment: null,
+      assigned_value:
+        isCalculatorOpen(signupSeason) || locals.user.role === 'admin'
+          ? effectiveValue(existing)
+          : null,
+    },
+    ratingsReleaseAt: signupSeason?.calculator_opens_at ?? null,
     maxTrackerLinks: MAX_TRACKER_LINKS,
     ratings: signupSeason
-      ? await loadSignupRatings(signupSeason.id, { isAdmin: locals.user.role === 'admin' })
+      ? await loadSignupRatings(signupSeason, { isAdmin: locals.user.role === 'admin' })
       : null,
+    // The cap's numbers and the most-Immortals rule are announced when the calculator opens.
+    capPublic: isCalculatorOpen(signupSeason) || locals.user.role === 'admin',
   }
 }
 

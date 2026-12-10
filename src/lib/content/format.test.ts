@@ -174,8 +174,18 @@ describe('normalizeRulebook', () => {
   })
 
   it('survives garbage input', () => {
-    expect(normalizeRulebook(null)).toEqual({ published: false, intro: '', sections: [] })
-    expect(normalizeFaq('nope')).toEqual({ published: false, intro: '', categories: [] })
+    expect(normalizeRulebook(null)).toEqual({
+      published: false,
+      publishAt: null,
+      intro: '',
+      sections: [],
+    })
+    expect(normalizeFaq('nope')).toEqual({
+      published: false,
+      publishAt: null,
+      intro: '',
+      categories: [],
+    })
   })
 
   it('stays unpublished unless explicitly published', () => {
@@ -183,6 +193,15 @@ describe('normalizeRulebook', () => {
     expect(normalizeFaq({ published: 'yes' }).published).toBe(false)
     expect(normalizeRulebook({ published: true }).published).toBe(true)
     expect(normalizeFaq({ published: true }).published).toBe(true)
+  })
+
+  it('publishes itself once the scheduled time passes', () => {
+    const past = new Date(Date.now() - 60_000).toISOString()
+    const future = new Date(Date.now() + 60_000).toISOString()
+    expect(normalizeRulebook({ publishAt: past }).published).toBe(true)
+    expect(normalizeFaq({ publishAt: future }).published).toBe(false)
+    expect(normalizeFaq({ publishAt: future }).publishAt).toBe(future)
+    expect(normalizeRulebook({ publishAt: 'soon' }).publishAt).toBe(null)
   })
 })
 

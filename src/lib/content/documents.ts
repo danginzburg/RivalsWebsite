@@ -39,6 +39,8 @@ export type RulebookSection = RulebookItem & {
 export type RulebookDocument = {
   /** Off until an admin publishes it: the page and its links stay hidden from the public. */
   published: boolean
+  /** When set, the document publishes itself at this time (ISO); see `normalizePublish`. */
+  publishAt: string | null
   /** Optional text above the first section. */
   intro: string
   sections: RulebookSection[]
@@ -61,6 +63,8 @@ export type FaqCategory = {
 export type FaqDocument = {
   /** Off until an admin publishes it: the page and its links stay hidden from the public. */
   published: boolean
+  /** When set, the document publishes itself at this time (ISO); see `normalizePublish`. */
+  publishAt: string | null
   intro: string
   categories: FaqCategory[]
 }
@@ -153,6 +157,19 @@ function normalizeSubsection(raw: unknown): RulebookSubsection {
   return { ...normalizeItem(raw), subsections: list(record(raw).subsections).map(normalizeItem) }
 }
 
+/**
+ * The publish state. A scheduled document counts as published from its
+ * `publishAt` on, so the page, the nav and the Discord changelog all treat it
+ * as live without anyone flipping the flag at that moment; the next save then
+ * stores `published: true`.
+ */
+export function normalizePublish(raw: unknown, now = Date.now()) {
+  const r = record(raw)
+  const at = typeof r.publishAt === 'string' ? Date.parse(r.publishAt) : NaN
+  const publishAt = Number.isFinite(at) ? new Date(at).toISOString() : null
+  return { published: r.published === true || (at <= now && publishAt !== null), publishAt }
+}
+
 export function normalizeRulebook(raw: unknown): RulebookDocument {
   const r = record(raw)
   const sections = list(r.sections).map((s) => ({
@@ -160,13 +177,13 @@ export function normalizeRulebook(raw: unknown): RulebookDocument {
     subsections: list(record(s).subsections).map(normalizeSubsection),
   }))
   assignAnchors(sections)
-  return { published: r.published === true, intro: text(r.intro, LIMITS.body), sections }
+  return { ...normalizePublish(r), intro: text(r.intro, LIMITS.body), sections }
 }
 
 export function normalizeFaq(raw: unknown): FaqDocument {
   const r = record(raw)
   return {
-    published: r.published === true,
+    ...normalizePublish(r),
     intro: text(r.intro, LIMITS.body),
     categories: list(r.categories).map((c) => {
       const cat = record(c)

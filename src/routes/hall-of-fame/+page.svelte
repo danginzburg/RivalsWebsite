@@ -284,7 +284,10 @@
                         {:else}
                           <span class="champ-logo champ-logo-blank"></span>
                         {/if}
-                        <span class="champ-name">{champ.winner.name}</span>
+                        <span class="champ-name"
+                          >{#each champ.winner.name.split(/(?<=\.)/) as part, p (p)}{part}<wbr
+                            />{/each}</span
+                        >
                       </a>
                     {/if}
                     {#if champ.mvp}
@@ -332,8 +335,8 @@
                 </div>
               {:else}
                 <p class="empty-line">
-                  No records in this book yet.{#if !recordTrack.isSideLeague}
-                    Stat records are tracked from Season 5 onward.{/if}
+                  No records in this book yet. {#if !recordTrack.isSideLeague}Stat records are
+                    tracked from Season 5 onward.{/if}
                 </p>
               {/if}
             </div>
@@ -432,13 +435,17 @@
                         {/if}
                       {/if}
                       {#if moment.season}
-                        <span>· {moment.season.code}</span>
+                        <span>· {moment.season.name}</span>
                       {/if}
                       {#if moment.match}
                         <span>·</span>
                         <a href={resolve(`/matches/${moment.match.id}`)}>
-                          {moment.match.label}{#if moment.match.scheduledAt}
-                            · {formatDate(moment.match.scheduledAt)}{/if}
+                          {[
+                            moment.match.label,
+                            moment.match.scheduledAt ? formatDate(moment.match.scheduledAt) : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
                         </a>
                       {/if}
                     </div>

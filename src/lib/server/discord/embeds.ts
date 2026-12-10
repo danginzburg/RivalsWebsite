@@ -883,7 +883,7 @@ const HIGH_CAP_KEY = `${HIGH_CAP_MARK} counts toward the Immortal-level limit (I
 export function ratingsListLine(row: RatingsListRow, place: number): string {
   const name = escapeMarkdown(row.riotId || row.discord || 'Unknown player')
   const mark = row.highReason ? ` ${HIGH_CAP_MARK}` : ''
-  return `${place}. ${name} — ${row.score == null ? 'unrated' : `**${row.score}**`}${mark}`
+  return `${place}. ${name} — ${row.score == null ? 'unrated' : `**${row.score.toFixed(2)}**`}${mark}`
 }
 
 /**

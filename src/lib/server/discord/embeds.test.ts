@@ -524,8 +524,8 @@ describe('ratingsListPayloads', () => {
     expect(first.content).toBe(
       [
         '**Rivals 5 player ratings**',
-        '1. Player\\_1#NA1 — **1000**',
-        '2. Player\\_2#NA1 — **999**',
+        '1. Player\\_1#NA1 — **1000.00**',
+        '2. Player\\_2#NA1 — **999.00**',
       ].join('\n')
     )
   })
@@ -543,7 +543,7 @@ describe('ratingsListPayloads', () => {
     expect(payloads[1].content!.startsWith('**')).toBe(false)
     const lines = payloads.flatMap((p) => p.content!.split('\n')).slice(1)
     expect(lines).toHaveLength(200)
-    expect(lines[199]).toBe('200. Player\\_200#NA1 — **801**')
+    expect(lines[199]).toBe('200. Player\\_200#NA1 — **801.00**')
   })
 
   it('marks players who count toward the Immortal-level limit, with a key under the header', () => {
@@ -555,9 +555,9 @@ describe('ratingsListPayloads', () => {
     expect(first.content!.split('\n')).toEqual([
       '**Rivals 5 player ratings**',
       '-# ◆ counts toward the Immortal-level limit (Immortal 2+ peak or Immortal-level performance)',
-      '1. Top#NA1 — **24** ◆',
-      '2. Mid#NA1 — **21** ◆',
-      '3. Low#NA1 — **15**',
+      '1. Top#NA1 — **24.00** ◆',
+      '2. Mid#NA1 — **21.00** ◆',
+      '3. Low#NA1 — **15.00**',
     ])
   })
 

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { CalendarDays } from 'lucide-svelte'
   import { resolve } from '$app/paths'
+  import { formatMatchTime } from '$lib/format/match-time'
 
   type MatchSummary = {
     id: string
@@ -12,12 +13,6 @@
   }
 
   let { matches }: { matches: MatchSummary[] } = $props()
-
-  function formatLocal(value: string | null | undefined) {
-    if (!value) return 'TBD'
-    const date = new Date(value)
-    return date.toLocaleString(undefined, { timeZoneName: 'short' })
-  }
 
   function teamName(value: unknown) {
     if (!value) return 'Team'
@@ -83,7 +78,7 @@
                   </a>
                 </td>
                 <td class="px-3 py-2" style="color: rgba(255,255,255,0.82);">
-                  {formatLocal(match.scheduled_at ?? match.ended_at)}
+                  {formatMatchTime(match.scheduled_at ?? match.ended_at, 'TBD')}
                 </td>
                 <td class="px-3 py-2" style="color: rgba(255,255,255,0.82);">{match.status}</td>
               </tr>

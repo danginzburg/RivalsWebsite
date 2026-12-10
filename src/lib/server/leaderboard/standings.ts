@@ -123,6 +123,15 @@ type BatchRow = {
  * page as if it were the current standings. Past seasons keep their tables on
  * their own event pages.
  */
+async function loadBatchById(batchId: string): Promise<BatchRow | null> {
+  const { data } = await supabaseAdmin
+    .from('stat_import_batches')
+    .select('id, display_name, source_filename, created_at, metadata')
+    .eq('id', batchId)
+    .maybeSingle()
+  return (data as BatchRow | null) ?? null
+}
+
 async function loadCurrentBatch(activeSeasonId: string | null): Promise<BatchRow | null> {
   if (!activeSeasonId) return null
 
@@ -230,12 +239,71 @@ export async function saveAnnouncedOrder(seasonId: string, rows: StandingsRow[])
 export function loadCurrentStandings() {
   return publicDataCache.wrap('leaderboard:standings', async () => {
     const standings = await loadStandings()
-    if (!standings.season?.id) return standings
+    // Between seasons, and before the next season's teams are set, the page
+    // shows the last finished season's final table instead of nothing.
+    if (!standings.season?.id || standings.rows.length === 0) {
+      const archived = await loadLastFinishedStandings()
+      if (archived) return archived
+    }
+    if (!standings.season?.id) return { ...standings, archived: null }
     const announced = await loadAnnouncedRanks(standings.season.id)
     // `groups` is only the groups with teams; ordering needs the season's list,
     // which matches it for every team that has a group.
-    return { ...standings, rows: applyAnnouncedOrder(standings.rows, standings.groups, announced) }
-  }) as ReturnType<typeof loadStandings>
+    return {
+      ...standings,
+      rows: applyAnnouncedOrder(standings.rows, standings.groups, announced),
+      archived: null,
+    }
+  }) as Promise<CurrentStandings>
+}
+
+/** Standings as the public pages show them; `archived` is set for a past season's final table. */
+export type CurrentStandings = Awaited<ReturnType<typeof loadStandings>> & {
+  archived: {
+    /** The season taking signups or starting next, for the "starts on" note. */
+    nextSeason: { name: string; startsOn: string | null } | null
+  } | null
+}
+
+/**
+ * The most recently finished Rivals season's final standings, in final rank
+ * order (not the last weekly announcement, which can predate the finals).
+ */
+async function loadLastFinishedStandings(): Promise<CurrentStandings | null> {
+  const today = new Date().toISOString().slice(0, 10)
+  const [{ data: last }, { data: next }] = await Promise.all([
+    supabaseAdmin
+      .from('seasons')
+      .select('code, final_leaderboard_batch_id')
+      .eq('kind', 'rivals')
+      .lte('ends_on', today)
+      .order('ends_on', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    supabaseAdmin
+      .from('seasons')
+      .select('name, starts_on')
+      .eq('kind', 'rivals')
+      .gt('starts_on', today)
+      .order('starts_on', { ascending: true })
+      .limit(1)
+      .maybeSingle(),
+  ])
+  if (!last?.code) return null
+  // The season's official final table, as its event page shows it; without one,
+  // the same import the leaderboard would have picked during the season.
+  const standings = await loadStandings(last.code, {
+    batchId: (last.final_leaderboard_batch_id as string | null) ?? null,
+  })
+  if (standings.rows.length === 0) return null
+  return {
+    ...standings,
+    archived: {
+      nextSeason: next?.name
+        ? { name: next.name as string, startsOn: (next.starts_on as string | null) ?? null }
+        : null,
+    },
+  }
 }
 
 /**
@@ -248,7 +316,11 @@ export function loadCurrentStandings() {
  * and the page says so instead. Past seasons keep their standings and rosters
  * on their own event pages.
  */
-export async function loadStandings(seasonCode?: string) {
+export async function loadStandings(
+  seasonCode?: string,
+  /** A specific standings import, such as a finished season's official final table. */
+  options: { batchId?: string | null } = {}
+) {
   // Another season's table on request (the preview card's dev check); the
   // running season otherwise.
   const seasonQuery = supabaseAdmin.from('seasons').select('id, name, kind, metadata')
@@ -279,7 +351,7 @@ export async function loadStandings(seasonCode?: string) {
   // The batch, the team directory and the bracket seeds are independent of one
   // another; only the entries query needs to wait on them.
   const [batch, { data: teams }, seeds, bracket] = await Promise.all([
-    loadCurrentBatch(activeSeasonId),
+    options.batchId ? loadBatchById(options.batchId) : loadCurrentBatch(activeSeasonId),
     supabaseAdmin
       .from('teams')
       .select('id, name, tag, logo_path, status, metadata')

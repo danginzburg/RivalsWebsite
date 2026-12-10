@@ -12,10 +12,11 @@ describe('highCapReason', () => {
     expect(highCapReason('Immortal 1', null)).toBeNull()
   })
 
-  it('counts performance over 21 at any rank', () => {
+  it('counts performance of 21 and over at any rank', () => {
     expect(highCapReason('Immortal 1', 21.01)).toBe('performance')
     expect(highCapReason('Ascendant 2', 25.9)).toBe('performance')
-    expect(highCapReason('Ascendant 2', 21)).toBeNull()
+    expect(highCapReason('Ascendant 2', 21)).toBe('performance')
+    expect(highCapReason('Ascendant 2', 20.99)).toBeNull()
   })
 })
 

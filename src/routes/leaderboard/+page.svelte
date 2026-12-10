@@ -24,6 +24,17 @@
   const bracket = $derived(data.bracket ?? null)
   const isAdmin = $derived(data.viewer?.isAdmin ?? false)
   const asOf = $derived(data.batch?.as_of_date ?? null)
+  /** Set between seasons, when the table is the last finished season's final standings. */
+  const archived = $derived(data.archived ?? null)
+
+  /** "Jan 3", read as a calendar day. */
+  function formatDay(dateKey: string) {
+    return new Date(`${dateKey}T00:00:00Z`).toLocaleDateString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      timeZone: 'UTC',
+    })
+  }
 
   let editingZones = $state(false)
   let search = $state('')
@@ -105,7 +116,7 @@
     [
       asOfLabel ? `Standings as of ${asOfLabel}` : 'Standings',
       allRanked.length ? `${allRanked.length} teams` : null,
-      bracket ? 'Playoffs in progress' : null,
+      bracket && !archived ? 'Playoffs in progress' : null,
     ]
       .filter(Boolean)
       .join(' · ')
@@ -168,7 +179,9 @@
     <article class="sheet">
       <header class="lb-head">
         <div class="min-w-0">
-          {#if season?.name}<div class="lb-eyebrow">{season.name}</div>{/if}
+          {#if season?.name}<div class="lb-eyebrow">
+              {season.name}{#if archived}&nbsp;· Final standings{/if}
+            </div>{/if}
           <h1 class="lb-title">Leaderboard</h1>
           {#if season}<p class="lb-meta">{metaLine}</p>{/if}
         </div>
@@ -194,6 +207,19 @@
           </p>
         </div>
       {:else}
+        {#if archived}
+          <div class="lb-archived">
+            <strong>{season.name} is over.</strong>
+            {#if archived.nextSeason}
+              {archived.nextSeason.startsOn
+                ? `${archived.nextSeason.name} starts ${formatDay(archived.nextSeason.startsOn)};`
+                : `${archived.nextSeason.name}:`} its standings appear here once teams are set.
+            {:else}
+              The next season's standings appear here once it starts.
+            {/if}
+            Past seasons are on the <a href={resolve('/events')}>events page</a>.
+          </div>
+        {/if}
         <div class="lb-bar">
           <label class="lb-search">
             <Search size={14} aria-hidden="true" />
@@ -204,7 +230,7 @@
               aria-label="Search teams"
             />
           </label>
-          {#if isAdmin && !editingZones}
+          {#if isAdmin && !editingZones && !archived}
             <button type="button" class="zones-btn" onclick={() => (editingZones = true)}>
               Edit zones
             </button>

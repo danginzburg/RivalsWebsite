@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { toDatetimeLocal, fromDatetimeLocal } from '$lib/admin/match-ui'
   import PageContainer from '$lib/components/PageContainer.svelte'
   import ContentBody from '$lib/components/content/ContentBody.svelte'
   import {
@@ -310,6 +311,19 @@
           <label class="ce-check" title="Takes effect when you press Save">
             <input type="checkbox" bind:checked={activeEditor.draft.published} /> Published
           </label>
+          {#if !activeEditor.draft.published}
+            <!-- Publishes itself at this time, in the viewer's zone; Save to schedule it. -->
+            <label class="ce-check" title="Goes public by itself at this time once saved">
+              Goes live
+              <input
+                type="datetime-local"
+                class="ce-when"
+                value={toDatetimeLocal(activeEditor.draft.publishAt)}
+                onchange={(e) =>
+                  (activeEditor.draft.publishAt = fromDatetimeLocal(e.currentTarget.value))}
+              />
+            </label>
+          {/if}
           <label class="ce-check">
             <input type="checkbox" bind:checked={showPreview} /> Preview
           </label>

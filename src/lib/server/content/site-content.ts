@@ -1,6 +1,7 @@
 import { supabaseAdmin } from '$lib/supabase/admin'
 import {
   DEFAULT_SITE_CONTENT,
+  normalizePublish,
   normalizeSiteContent,
   type SiteContentDocuments,
   type SiteContentKey,
@@ -40,11 +41,12 @@ export async function loadSiteContent<K extends SiteContentKey>(
 export async function loadPublishedContent(): Promise<Record<SiteContentKey, boolean>> {
   const { data, error } = await supabaseAdmin
     .from('site_content')
-    .select('key, published:document->published')
+    .select('key, published:document->published, publishAt:document->publishAt')
   if (error) console.error('[site-content] failed to load published flags', error.message)
 
+  // Same rule as the documents themselves, including a scheduled publish time.
   const isPublished = (key: SiteContentKey) =>
-    (data ?? []).some((row) => row.key === key && row.published === true)
+    (data ?? []).some((row) => row.key === key && normalizePublish(row).published)
   return { rulebook: isPublished('rulebook'), faq: isPublished('faq') }
 }
 

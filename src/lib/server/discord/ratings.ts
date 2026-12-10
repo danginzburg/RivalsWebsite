@@ -1,8 +1,8 @@
-import { loadSignupSeason } from '$lib/server/signups/season'
+import { isCalculatorOpen, loadSignupSeason } from '$lib/server/signups/season'
 import { loadApprovedSignupRatings } from '$lib/server/signups/ratings-list'
 import { webhookOptions, webhookUrlFor } from './config'
-import { ratingsListPayloads } from './embeds'
-import { deletePost, upsertPost, type PostKey } from './posts'
+import { discordTimestamp, escapeMarkdown, ratingsListPayloads } from './embeds'
+import { deletePost, getPost, upsertPost, type PostKey } from './posts'
 
 /*
  * #ratings: one running list of the signup season's approved players,
@@ -32,13 +32,16 @@ async function runRatingsSync() {
   if (!url) return
   const season = await loadSignupSeason()
   if (!season) return
-  const rows = await loadApprovedSignupRatings(season.id)
-  const payloads = ratingsListPayloads(season.name, rows).slice(0, MAX_RATINGS_MESSAGES)
-  const key = (part: number): PostKey => ({
-    kind: 'ratings_list',
-    subjectId: `${season.id}:${part}`,
-    channel: 'ratings',
-  })
+  const key = ratingsPartKey(season.id)
+  // Ratings stay private until they freeze, when the team calculator opens.
+  // Until then the channel only says when they come out, which also replaces
+  // any list posted earlier.
+  const payloads = isCalculatorOpen(season)
+    ? ratingsListPayloads(season.name, await loadApprovedSignupRatings(season.id)).slice(
+        0,
+        MAX_RATINGS_MESSAGES
+      )
+    : [{ content: heldMessage(season.name, season.calculator_opens_at) }]
 
   // In order, so each new part lands below the one before it.
   for (const [part, payload] of payloads.entries()) {
@@ -47,4 +50,35 @@ async function runRatingsSync() {
   for (let part = payloads.length; part < MAX_RATINGS_MESSAGES; part++) {
     if (!(await deletePost(key(part), url, webhookOptions()))) break
   }
+}
+
+function ratingsPartKey(seasonId: string) {
+  return (part: number): PostKey => ({
+    kind: 'ratings_list',
+    subjectId: `${seasonId}:${part}`,
+    channel: 'ratings',
+  })
+}
+
+function heldMessage(seasonName: string, releaseAt: string | null): string {
+  const title = `**${escapeMarkdown(seasonName)} player ratings**`
+  const when = discordTimestamp(releaseAt, 'F')
+  return when
+    ? `${title}\nRatings are released ${when} (${discordTimestamp(releaseAt, 'R')}), when the team calculator opens.`
+    : `${title}\nRatings are released when the team calculator opens.`
+}
+
+/**
+ * Posts the full list once, right after ratings are released. Called from the
+ * minute-by-minute Discord sync; after the first post following the release
+ * time, approvals keep it current and this does nothing.
+ */
+export async function releaseRatingsListIfDue(): Promise<boolean> {
+  if (!webhookUrlFor('ratings')) return false
+  const season = await loadSignupSeason()
+  if (!season?.calculator_opens_at || !isCalculatorOpen(season)) return false
+  const first = await getPost(ratingsPartKey(season.id)(0))
+  if (first && Date.parse(first.updatedAt) >= Date.parse(season.calculator_opens_at)) return false
+  await syncRatingsList()
+  return true
 }

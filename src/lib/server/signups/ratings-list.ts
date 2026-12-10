@@ -3,7 +3,8 @@ import { loadPlayerDirectory } from '$lib/server/players/directory'
 import { effectiveValue } from '$lib/server/signups'
 import { loadScoringContext } from '$lib/server/signups/performance'
 import { computePlayerScore } from '$lib/signups/formula'
-import { highCapReason, type HighCapReason } from '$lib/team-balance'
+import { highCapReason, isImmortalPeak, type HighCapReason } from '$lib/team-balance'
+import { isCalculatorOpen, type SignupSeason } from '$lib/server/signups/season'
 
 export type SignupRatingRow = {
   profileId: string
@@ -16,26 +17,34 @@ export type SignupRatingRow = {
    * `highCapReason`), or null. Only who counts is shown, never the numbers.
    */
   highReason: HighCapReason | null
+  /** Their peak when it is Immortal 1 or higher (the most-Immortals limit), else null. */
+  immortalPeak: string | null
 }
 
 export type SignupRatingsList = {
   rows: SignupRatingRow[]
-  /** True when no signup is approved yet: only admins get the list then. */
+  /** True when only admins get the list: nobody approved yet, or ratings not released. */
   preview: boolean
+  /** When ratings go public (the calculator open time); null when not set. */
+  releaseAt: string | null
 }
 
 /**
  * The season's approved players' ratings, replacing the admin CSV export.
- * Public once at least one signup is approved; before that, only admins see
- * the section.
+ * Public once ratings are released (they freeze when the team calculator
+ * opens) and at least one signup is approved; before that, only admins see
+ * the section, and players are never sent the numbers.
  */
 export async function loadSignupRatings(
-  seasonId: string,
+  season: SignupSeason,
   { isAdmin }: { isAdmin: boolean }
 ): Promise<SignupRatingsList | null> {
-  const approved = await loadApprovedRows(seasonId)
-  if (approved.length > 0) return { rows: approved, preview: false }
-  return isAdmin ? { rows: approved, preview: true } : null
+  const released = isCalculatorOpen(season)
+  const releaseAt = season.calculator_opens_at
+  if (!released && !isAdmin) return null
+  const approved = await loadApprovedRows(season.id)
+  if (released && approved.length > 0) return { rows: approved, preview: false, releaseAt }
+  return isAdmin ? { rows: approved, preview: true, releaseAt } : null
 }
 
 async function loadApprovedRows(seasonId: string): Promise<SignupRatingRow[]> {
@@ -75,6 +84,7 @@ export async function loadApprovedSignupRatings(seasonId: string): Promise<Signu
       riotId: name ? (tag ? `${name}#${tag}` : name) : null,
       discord: signup.discord_handle || player?.discord_username || null,
       score: effectiveValue(signup),
+      immortalPeak: isImmortalPeak(signup.peak_rank) ? signup.peak_rank : null,
       highReason: highCapReason(
         signup.peak_rank,
         computePlayerScore({

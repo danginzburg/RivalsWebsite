@@ -552,6 +552,27 @@
             {:else}
               <span class="identity-none">No active team</span>
             {/if}
+            {#if data.seasonRating}
+              {@const r = data.seasonRating}
+              <a
+                href={resolve('/signup')}
+                class="season-rating"
+                title="{r.seasonName} signup rating: 75% rank, 25% league performance"
+              >
+                <span class="season-rating-label">{r.seasonName} rating</span>
+                <span class="season-rating-value">{r.score.toFixed(2)}</span>
+                <span class="season-rating-place">#{r.place} of {r.of}</span>
+                {#if r.highReason}
+                  <span
+                    class="season-rating-high"
+                    title={r.highReason === 'peak'
+                      ? 'Peaked Immortal 2 or higher: counts toward the Immortal-level limit'
+                      : 'Performs at Immortal level: counts toward the Immortal-level limit'}
+                    >◆ Immortal-level</span
+                  >
+                {/if}
+              </a>
+            {/if}
           </div>
           <div class="hero-actions">
             <ReviewFlagButton

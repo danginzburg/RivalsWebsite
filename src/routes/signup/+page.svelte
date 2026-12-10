@@ -6,6 +6,13 @@
   import DiscordIcon from '$lib/components/icons/DiscordIcon.svelte'
   import { enhance } from '$app/forms'
   import { untrack } from 'svelte'
+  import { formatMatchTime } from '$lib/format/match-time'
+  import {
+    capTagText,
+    HIGH_SCORE_THRESHOLD,
+    MAX_IMMORTAL_PLAYERS,
+    TEAM_MAX_HIGH_TOTAL,
+  } from '$lib/team-balance'
 
   let { data, form }: PageProps = $props()
 
@@ -82,6 +89,26 @@
     )
   })
 
+  /** The cap's numbers and the most-Immortals rule go public when the calculator opens. */
+  const capPublic = $derived(data.capPublic === true)
+
+  /** The rating column's tag; before the cap is announced, only the Immortal-level limit shows. */
+  function rowTag(row: { immortalPeak: string | null; highReason: 'peak' | 'performance' | null }) {
+    const tag = capTagText(row.immortalPeak, row.highReason)
+    if (!tag || (!tag.high && !capPublic)) return null
+    return tag
+  }
+
+  /** When ratings go public, as "Sun, Dec 13, 3:00 PM EST"; null once released or unset. */
+  const releaseLabel = $derived(
+    data.ratingsReleaseAt && Date.parse(data.ratingsReleaseAt) > Date.now()
+      ? formatMatchTime(data.ratingsReleaseAt, '')
+      : null
+  )
+
+  const ratingFmt = (n: number | null | undefined) =>
+    n == null || !Number.isFinite(Number(n)) ? null : Number(n).toFixed(2)
+
   const statusCopy: Record<string, string> = {
     pending: 'Waiting for an admin to review your details.',
     approved: 'You are registered for this season.',
@@ -90,6 +117,16 @@
 </script>
 
 <svelte:head><title>Player Signup</title></svelte:head>
+
+{#snippet ratingCell(row: {
+  score: number | null
+  immortalPeak: string | null
+  highReason: 'peak' | 'performance' | null
+})}
+  {@const tag = rowTag(row)}
+  {#if tag}<span class="su-tag" class:su-tag-high={tag.high}>{tag.text}</span>{/if}
+  <span class="su-score">{ratingFmt(row.score) ?? '—'}</span>
+{/snippet}
 
 <PageContainer>
   <div class="page-content-narrow py-6">
@@ -122,8 +159,11 @@
 
             {#if isApproved}
               <div class="su-assigned">
-                <span class="su-assigned-label">Assigned value</span>
-                <span class="su-assigned-value">{signup.assigned_value ?? 'Not yet set'}</span>
+                <span class="su-assigned-label">Your rating</span>
+                <span class="su-assigned-value"
+                  >{ratingFmt(signup.assigned_value) ??
+                    (releaseLabel ? `Released ${releaseLabel}` : 'Not yet set')}</span
+                >
               </div>
             {/if}
 
@@ -356,14 +396,18 @@
         {/if}
 
         {#if ratings}
-          <section class="sheet-section su-ratings">
+          <section class="sheet-section su-ratings" id="approved-players">
             <div class="sheet-head">
               <h2 class="sheet-title">
                 {ratings.preview ? 'Player ratings preview' : 'Approved players'}
               </h2>
               <span class="su-count">{ratings.rows.length}</span>
               {#if ratings.preview}
-                <span class="sheet-note">Admins only until the first signup is approved</span>
+                <span class="sheet-note"
+                  >{releaseLabel
+                    ? `Admins only until ratings are released ${releaseLabel}`
+                    : 'Admins only until the first signup is approved'}</span
+                >
                 <button
                   type="button"
                   class="su-preview-toggle"
@@ -412,15 +456,7 @@
                             </td>
                             <td class="col-discord">{row.discord ?? '—'}</td>
                             <td class="col-score">
-                              {row.score ?? '—'}{#if row.highReason}<span
-                                  class="su-high-mark"
-                                  title={row.highReason === 'peak'
-                                    ? 'Immortal 2+ peak: counts toward the Immortal-level limit'
-                                    : 'Immortal-level performance: counts toward the Immortal-level limit'}
-                                  aria-label={row.highReason === 'peak'
-                                    ? 'Immortal 2+ peak'
-                                    : 'Immortal-level performance'}>◆</span
-                                >{/if}
+                              {@render ratingCell(row)}
                             </td>
                           </tr>
                         {:else}
@@ -429,10 +465,17 @@
                       </tbody>
                     </table>
                   </div>
-                  {#if ratings.rows.some((r) => r.highReason)}
+                  {#if ratings.rows.some((r) => rowTag(r))}
                     <p class="su-high-key">
-                      <span class="su-high-mark" aria-hidden="true">◆</span> counts toward the Immortal-level
-                      limit: peaked Immortal 2 or higher, or performs at Immortal level
+                      {#if capPublic}
+                        <span class="su-tag su-tag-high">Highlighted</span> tags count toward the
+                        {TEAM_MAX_HIGH_TOTAL} Immortal-level limit: an Immortal 2+ peak or a performance
+                        score of {HIGH_SCORE_THRESHOLD} or more. Every Immortal peak also counts toward
+                        the {MAX_IMMORTAL_PLAYERS}-Immortal limit.
+                      {:else}
+                        <span class="su-tag su-tag-high">Tagged</span> players count toward the Immortal-level
+                        limit: they peaked Immortal 2 or higher, or perform at Immortal level.
+                      {/if}
                     </p>
                   {/if}
                 {/if}

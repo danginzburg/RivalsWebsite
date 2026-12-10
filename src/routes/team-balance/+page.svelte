@@ -1,7 +1,9 @@
 <script lang="ts">
   import PageContainer from '$lib/components/PageContainer.svelte'
-  import { CheckCircle, XCircle, RotateCcw, Search, AlertCircle } from 'lucide-svelte'
+  import { CheckCircle, XCircle, RotateCcw, Search, AlertCircle, Copy, Check } from 'lucide-svelte'
   import { browser } from '$app/environment'
+  import { resolve } from '$app/paths'
+  import { capTagText } from '$lib/team-balance'
   import type { PageProps } from './$types'
 
   let { data }: PageProps = $props()
@@ -12,10 +14,11 @@
     riotId: string | null
     riotIds: string[]
     rank: string | null
+    peakRank: string | null
     value: number
     /** Peaked Immortal 1+: limited to `maxImmortals` on the field. */
     immortal: boolean
-    /** Why they count toward the high cap: Immortal 2+ peak, or performance over the threshold. */
+    /** Why they count toward the high cap: Immortal 2+ peak, or performance of the threshold or more. */
     highReason: 'peak' | 'performance' | null
     /** Their performance score, sent only along with the caps. */
     performanceScore: number | null
@@ -128,17 +131,35 @@
   /** Immortal 2+ peaks and strong performers count toward a cap of their own. */
   const isHigh = (p: RatedPlayer) => cap !== null && p.highReason !== null
 
-  /** Short tag naming why a player counts toward the high cap. */
-  const highLabel = (p: RatedPlayer) =>
-    p.highReason === 'peak' ? 'Immortal 2+ peak' : 'Immortal-level performance'
+  /** A rating as the site shows it everywhere: two decimals. */
+  const fmt = (n: number) => n.toFixed(2)
 
-  function highTitle(p: RatedPlayer) {
-    const why =
-      p.highReason === 'peak'
-        ? 'Peaked Immortal 2 or higher'
-        : `Performance score ${p.performanceScore?.toFixed(2) ?? '—'}, over the ${highThreshold} bar`
-    return `${why}: counts toward the ${maxHighTotal} limit`
+  type CapTag = { text: string; title: string; high: boolean }
+
+  /**
+   * One short tag for whichever limits a player counts toward: highlighted for
+   * the Immortal-level limit, muted for an Immortal 1 peak that only counts
+   * toward the most Immortals on the field.
+   */
+  function capTag(p: RatedPlayer): CapTag | null {
+    if (!cap) return null
+    const tag = capTagText(p.peakRank, p.highReason)
+    if (!tag) return null
+    const immortalNote = `counts toward the ${maxImmortals}-Immortal limit`
+    let title: string
+    if (p.highReason === 'peak') {
+      title = `Peaked ${p.peakRank ?? 'Immortal 2 or higher'}: counts toward the ${maxHighTotal} Immortal-level limit and ${immortalNote}`
+    } else if (p.highReason === 'performance') {
+      const score = p.performanceScore != null ? ` ${fmt(p.performanceScore)}` : ''
+      title =
+        `Performance score${score} (${highThreshold} or more): counts toward the ${maxHighTotal} Immortal-level limit` +
+        (p.immortal ? `. Peaked ${p.peakRank}: ${immortalNote}` : '')
+    } else {
+      title = `Peaked ${p.peakRank}: ${immortalNote} only`
+    }
+    return { ...tag, title }
   }
+
   const highPlayers = $derived(matchedRoster.filter(isHigh))
   const highTotal = $derived(highPlayers.reduce((sum, p) => sum + p.value, 0))
   const highOver = $derived(cap !== null && cents(highTotal) > cents(maxHighTotal))
@@ -150,6 +171,74 @@
   const isEligible = $derived(
     cap !== null && allFilled && !totalOver && !totalUnder && !highOver && !immortalsOver
   )
+
+  /** Each rule the five breaks, with a heading of its own when it is the only one. */
+  const problems = $derived.by(() => {
+    const list: { heading: string; text: string }[] = []
+    if (immortalsOver) {
+      list.push({
+        heading: 'Too many Immortals.',
+        text: `${immortalCount} players peaked Immortal; no more than ${maxImmortals} can play at once.`,
+      })
+    }
+    if (totalOver) {
+      list.push({
+        heading: 'Over the cap.',
+        text: `Total rating ${fmt(totalValue)} is over ${maxTotal} by ${fmt(totalValue - maxTotal)}.`,
+      })
+    }
+    if (totalUnder) {
+      list.push({
+        heading: 'Under the minimum.',
+        text: `Total rating ${fmt(totalValue)} is ${fmt(minTotal - totalValue)} short of the ${minTotal} minimum.`,
+      })
+    }
+    if (highOver) {
+      list.push({
+        heading: 'Over the Immortal-level limit.',
+        text: `Immortal 2+ peaks and performance scores of ${highThreshold} or more total ${fmt(highTotal)}, over the ${maxHighTotal} limit by ${fmt(highTotal - maxHighTotal)}.`,
+      })
+    }
+    return list
+  })
+
+  // ── Copy the lineup as text, for Discord ───────────────────────────────
+  let copied = $state(false)
+  let copyTimer: ReturnType<typeof setTimeout> | null = null
+
+  function lineupText() {
+    const lines = [`${season?.name ?? 'Team'} lineup`]
+    matchedRoster.forEach((p, i) => {
+      const riot = p.riotId && p.riotId !== p.name ? ` (${p.riotId})` : ''
+      const tag = capTag(p)
+      lines.push(`${i + 1}. ${p.name}${riot}: ${fmt(p.value)}${tag ? ` · ${tag.text}` : ''}`)
+    })
+    lines.push('')
+    lines.push(`Total rating: ${fmt(totalValue)}${cap ? ` (${minTotal}–${maxTotal})` : ''}`)
+    if (cap) {
+      lines.push(`Immortal-level limit: ${fmt(highTotal)} / ${maxHighTotal}`)
+      lines.push(`Immortal peaks: ${immortalCount} / ${maxImmortals}`)
+      if (allFilled) {
+        lines.push(
+          isEligible
+            ? 'Eligible'
+            : `Not eligible: ${problems.map((p) => p.heading.replace(/\.$/, '').toLowerCase()).join(', ')}`
+        )
+      }
+    }
+    return lines.join('\n')
+  }
+
+  async function copyLineup() {
+    try {
+      await navigator.clipboard.writeText(lineupText())
+      copied = true
+      if (copyTimer) clearTimeout(copyTimer)
+      copyTimer = setTimeout(() => (copied = false), 2000)
+    } catch {
+      window.prompt('Copy your lineup:', lineupText())
+    }
+  }
 
   /** Players already picked, so the picker does not offer duplicates. */
   const usedIds = $derived(new Set(matchedRoster.map((p) => p.profileId)))
@@ -229,8 +318,8 @@
         <h1 class="tb-title">Team Balance</h1>
         <p class="tb-sub">
           {season
-            ? `Add five players approved for ${season.name} to check the roster against the cap.`
-            : 'Add five registered players to check the roster against the cap.'}
+            ? `Add five players approved for ${season.name} to check their combined rating against the cap.`
+            : 'Add five registered players to check their combined rating against the cap.'}
         </p>
       </header>
 
@@ -270,21 +359,24 @@
       <section class="tb-summary" aria-label="Roster summary">
         <div class="tb-stats">
           <div class="tb-stat">
-            <span class="tb-stat-label">Team total</span>
+            <span class="tb-stat-label">Total rating</span>
             <span
               class="tb-stat-value"
               class:tb-over={totalOver || totalUnder}
               class:tb-ok={isEligible}
             >
-              {matchedRoster.length > 0 ? totalValue.toFixed(2) : '—'}{cap ? ` / ${maxTotal}` : ''}
+              {matchedRoster.length > 0 ? fmt(totalValue) : '—'}{cap ? ` / ${maxTotal}` : ''}
             </span>
           </div>
           {#if cap}
             <div class="tb-stat">
-              <span class="tb-stat-label">Immortal 2+ peaks + performance over {highThreshold}</span
+              <span
+                class="tb-stat-label"
+                title="Players who peaked Immortal 2 or higher, or have a performance score of {highThreshold} or more"
+                >Immortal-level limit</span
               >
               <span class="tb-stat-value" class:tb-over={highOver} class:tb-muted={!highOver}>
-                {highTotal.toFixed(2)} / {maxHighTotal}
+                {fmt(highTotal)} / {maxHighTotal}
               </span>
             </div>
             <div class="tb-stat">
@@ -304,7 +396,8 @@
           </div>
         </div>
 
-        {#if cap && allFilled}
+        <!-- A full five gets a verdict; a partial one only once it already breaks a rule. -->
+        {#if cap && (allFilled || problems.length > 0)}
           <div
             class="tb-verdict"
             class:tb-verdict-ok={isEligible}
@@ -313,33 +406,14 @@
             {#if isEligible}
               <CheckCircle size={16} />
               <span>
-                <strong>Eligible.</strong> Total {totalValue.toFixed(2)} is within the
-                {minTotal}–{maxTotal} range.
+                <strong>Eligible.</strong> Total rating {fmt(totalValue)} is within the
+                {minTotal}–{maxTotal} range, and every other limit is met.
               </span>
             {:else}
               <XCircle size={16} />
               <span>
-                <strong
-                  >{totalUnder && !totalOver && !highOver && !immortalsOver
-                    ? 'Under the minimum.'
-                    : 'Over the cap.'}</strong
-                >
-                {#if totalOver}
-                  Total {totalValue.toFixed(2)} exceeds {maxTotal} by
-                  {(totalValue - maxTotal).toFixed(2)}.
-                {/if}
-                {#if totalUnder}
-                  Total {totalValue.toFixed(2)} is {(minTotal - totalValue).toFixed(2)} short of the
-                  {minTotal} minimum.
-                {/if}
-                {#if highOver}
-                  Immortal 2+ peaks and players with a performance score over {highThreshold} total
-                  {highTotal.toFixed(2)}, over the
-                  {maxHighTotal} limit by {(highTotal - maxHighTotal).toFixed(2)}.
-                {/if}
-                {#if immortalsOver}
-                  {immortalCount} players peaked Immortal; at most {maxImmortals} can play at once.
-                {/if}
+                <strong>{problems.length === 1 ? problems[0]!.heading : 'Not eligible.'}</strong>
+                {problems.map((p) => p.text).join(' ')}
               </span>
             {/if}
           </div>
@@ -393,6 +467,7 @@
                   {#if suggestions.length > 0}
                     <div class="tb-suggestions" id="player-options-{i}" role="listbox">
                       {#each suggestions as player, s (player.profileId)}
+                        {@const tag = capTag(player)}
                         <button
                           type="button"
                           id="player-option-{i}-{s}"
@@ -416,9 +491,11 @@
                             {/if}
                           </span>
                           <span class="tb-suggestion-value"
-                            >{#if isHigh(player)}<span class="tb-high-tag" title={highTitle(player)}
-                                >{highLabel(player)}</span
-                              >{/if}{player.value}</span
+                            >{#if tag}<span
+                                class="tb-high-tag"
+                                class:tb-tag-muted={!tag.high}
+                                title={tag.title}>{tag.text}</span
+                              >{/if}{fmt(player.value)}</span
                           >
                         </button>
                       {/each}
@@ -434,10 +511,14 @@
 
                 <div class="tb-row-value">
                   {#if matched}
-                    <span class="tb-value-num">{matched.value}</span>
-                    {#if isHigh(matched)}
-                      <span class="tb-value-src tb-imm-src" title={highTitle(matched)}
-                        >{highLabel(matched)}</span
+                    {@const tag = capTag(matched)}
+                    <span class="tb-value-num">{fmt(matched.value)}</span>
+                    {#if tag}
+                      <span
+                        class="tb-value-src"
+                        class:tb-imm-src={tag.high}
+                        class:tb-imm-muted={!tag.high}
+                        title={tag.title}>{tag.text}</span
                       >
                     {/if}
                     {#if matched.isPending}
@@ -470,17 +551,38 @@
       </section>
 
       <footer class="tb-foot">
-        <p class="tb-foot-note">
-          Each player's value is their signup score: 75% current and peak rank, 25% how they played
-          against the whole league in past seasons, with any admin adjustment. Every five that plays
-          must be legal, including after a sub comes in, so check each lineup. Players who peaked
-          Immortal 2 or higher or have the strongest performance also count toward a limit of their
-          own, and no more than three Immortals can play at once. Names that don't match a
-          registered player are ignored.
-        </p>
-        <button type="button" class="tb-btn" onclick={clearAll}>
-          <RotateCcw size={13} /> Clear all
-        </button>
+        <div class="tb-foot-note">
+          <p>
+            Each player's <strong>rating</strong> is 75% rank score (current and peak rank) and 25%
+            performance score (how they played against the whole league in past seasons), plus any
+            admin adjustment. {#if cap}A starting five's ratings must total {minTotal}–{maxTotal}.
+              Players who peaked Immortal 2 or higher, or have a performance score of {highThreshold}
+              or more, also count toward a
+              {maxHighTotal} Immortal-level limit (highlighted tags), and at most {maxImmortals} players
+              who peaked Immortal 1 or higher can play at once (any peak tag).{/if}
+            Every five on the field must be legal, including after a sub comes in.
+          </p>
+          <p>
+            <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolve() plus a hash -->
+            <a href={resolve('/signup') + '#approved-players'} class="tb-foot-link"
+              >See every approved player's rating</a
+            >
+          </p>
+        </div>
+        <div class="tb-foot-actions">
+          <button
+            type="button"
+            class="tb-btn"
+            onclick={copyLineup}
+            disabled={matchedRoster.length === 0}
+            title="Copy the lineup as text, ready to paste in Discord"
+          >
+            {#if copied}<Check size={13} /> Copied{:else}<Copy size={13} /> Copy lineup{/if}
+          </button>
+          <button type="button" class="tb-btn" onclick={clearAll}>
+            <RotateCcw size={13} /> Clear all
+          </button>
+        </div>
       </footer>
 
       {#if isAdmin}
