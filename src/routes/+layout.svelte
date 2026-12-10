@@ -9,6 +9,7 @@
   import { externalEvents } from '$lib/stores/external-events.svelte'
   import { compareTray } from '$lib/stores/search.svelte'
   import { onMount } from 'svelte'
+  import { rememberTimeZone } from '$lib/time-zone'
 
   let { children, data } = $props()
 
@@ -16,6 +17,8 @@
   onMount(() => {
     externalEvents.load()
     compareTray.load()
+    // So the next server render shows dates in this browser's time zone.
+    rememberTimeZone()
   })
 
   // Initialize user store from server session data

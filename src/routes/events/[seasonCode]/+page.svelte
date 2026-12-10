@@ -73,11 +73,13 @@
 
   function formatRange(startsOn: string | null, endsOn: string | null) {
     if (!startsOn && !endsOn) return 'Dates TBD'
+    // Calendar days, read and shown as UTC so no time zone can shift them a day.
     const fmt = (d: string) =>
-      new Date(`${d}T00:00:00`).toLocaleDateString(undefined, {
+      new Date(`${d}T00:00:00Z`).toLocaleDateString(undefined, {
         month: 'short',
         day: 'numeric',
         year: 'numeric',
+        timeZone: 'UTC',
       })
     if (startsOn && endsOn) return `${fmt(startsOn)} – ${fmt(endsOn)}`
     return startsOn ? `From ${fmt(startsOn)}` : `Until ${fmt(endsOn!)}`
